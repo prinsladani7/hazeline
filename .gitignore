@@ -1,0 +1,19 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vscode/
+.idea/
