@@ -1,105 +1,86 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import postgres from "npm:postgres@3.4.5";
 
-interface IngestPayload {
-  initOnly?: boolean;
-  dailyRows?: Array<Record<string, unknown>>;
-  hourlyRows?: Array<Record<string, unknown>>;
+function sanitizeString(val: unknown, maxLen = 180): string {
+  if (typeof val !== "string") return "";
+  return val
+    .replace(/\0/g, "")
+    .replace(/<\s*\/?\s*script[^>]*>/gi, "")
+    .trim()
+    .slice(0, maxLen);
 }
 
-let schemaReady = false;
+function isIndiaCoord(lat: unknown, lon: unknown): boolean {
+  return (
+    typeof lat === "number" &&
+    typeof lon === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= 6.4 &&
+    lat <= 37.6 &&
+    lon >= 68.0 &&
+    lon <= 97.5
+  );
+}
 
-async function ensureSchema() {
-  if (schemaReady) return;
-  const dbUrl = Deno.env.get("SUPABASE_DB_URL");
-  if (!dbUrl) return;
+function pickDailyRow(raw: Record<string, unknown>) {
+  if (!isIndiaCoord(raw.latitude, raw.longitude)) return null;
+  const cityKey = sanitizeString(raw.city_key, 120);
+  const cityName = sanitizeString(raw.city_name, 120);
+  const date = sanitizeString(raw.date, 16);
+  if (!cityKey || !cityName || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
-  const sql = postgres(dbUrl, { max: 1, prepare: false });
-  try {
-    await sql.unsafe(`
-      CREATE TABLE IF NOT EXISTS public.daily_weather_history (
-        city_key TEXT NOT NULL,
-        city_name TEXT NOT NULL,
-        state TEXT,
-        latitude DOUBLE PRECISION NOT NULL,
-        longitude DOUBLE PRECISION NOT NULL,
-        date DATE NOT NULL,
-        temp_max_c DOUBLE PRECISION NOT NULL,
-        temp_min_c DOUBLE PRECISION NOT NULL,
-        rain_mm DOUBLE PRECISION NOT NULL DEFAULT 0,
-        wind_max_kmh DOUBLE PRECISION NOT NULL DEFAULT 0,
-        avg_pm25 DOUBLE PRECISION,
-        peak_pm25 DOUBLE PRECISION,
-        us_aqi INTEGER,
-        band TEXT,
-        weather_icon TEXT,
-        summary TEXT,
-        is_future BOOLEAN NOT NULL DEFAULT FALSE,
-        is_predicted_pm25 BOOLEAN NOT NULL DEFAULT FALSE,
-        source TEXT NOT NULL DEFAULT 'open-meteo',
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (city_key, date)
-      );
+  return {
+    city_key: cityKey,
+    city_name: cityName,
+    state: raw.state ? sanitizeString(raw.state, 120) : null,
+    latitude: Number(raw.latitude),
+    longitude: Number(raw.longitude),
+    date,
+    temp_max_c: Number(raw.temp_max_c ?? 0),
+    temp_min_c: Number(raw.temp_min_c ?? 0),
+    rain_mm: Number(raw.rain_mm ?? 0),
+    wind_max_kmh: Number(raw.wind_max_kmh ?? 0),
+    avg_pm25: raw.avg_pm25 === null ? null : Number(raw.avg_pm25),
+    peak_pm25: raw.peak_pm25 === null ? null : Number(raw.peak_pm25),
+    us_aqi: raw.us_aqi === null ? null : Number(raw.us_aqi),
+    band: raw.band ? sanitizeString(raw.band, 40) : null,
+    weather_icon: raw.weather_icon ? sanitizeString(raw.weather_icon, 20) : null,
+    summary: raw.summary ? sanitizeString(raw.summary, 280) : null,
+    is_future: Boolean(raw.is_future),
+    is_predicted_pm25: Boolean(raw.is_predicted_pm25),
+    source: sanitizeString(raw.source, 30) || "open-meteo",
+    updated_at: new Date().toISOString(),
+  };
+}
 
-      CREATE INDEX IF NOT EXISTS idx_daily_weather_city_date
-        ON public.daily_weather_history (city_key, date DESC);
+function pickHourlyRow(raw: Record<string, unknown>) {
+  const cityKey = sanitizeString(raw.city_key, 120);
+  const cityName = sanitizeString(raw.city_name, 120);
+  const ts = sanitizeString(raw.timestamp_iso, 32);
+  const date = sanitizeString(raw.date, 16);
+  if (!cityKey || !cityName || !ts || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
-      CREATE TABLE IF NOT EXISTS public.hourly_telemetry (
-        city_key TEXT NOT NULL,
-        city_name TEXT NOT NULL,
-        timestamp_iso TEXT NOT NULL,
-        date DATE NOT NULL,
-        pm25 DOUBLE PRECISION NOT NULL,
-        pm10 DOUBLE PRECISION NOT NULL,
-        no2 DOUBLE PRECISION NOT NULL,
-        o3 DOUBLE PRECISION NOT NULL,
-        co DOUBLE PRECISION NOT NULL,
-        us_aqi INTEGER NOT NULL,
-        european_aqi INTEGER NOT NULL,
-        temperature_c DOUBLE PRECISION NOT NULL,
-        humidity_pct DOUBLE PRECISION NOT NULL,
-        wind_speed_kmh DOUBLE PRECISION NOT NULL,
-        boundary_layer_m DOUBLE PRECISION NOT NULL,
-        inversion_risk TEXT NOT NULL,
-        source TEXT NOT NULL DEFAULT 'open-meteo',
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (city_key, timestamp_iso)
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_hourly_telemetry_city_date
-        ON public.hourly_telemetry (city_key, date DESC);
-
-      ALTER TABLE public.daily_weather_history ENABLE ROW LEVEL SECURITY;
-      ALTER TABLE public.hourly_telemetry ENABLE ROW LEVEL SECURITY;
-
-      DO $$ BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_policies
-          WHERE schemaname = 'public' AND tablename = 'daily_weather_history'
-            AND policyname = 'Public read daily weather history'
-        ) THEN
-          CREATE POLICY "Public read daily weather history"
-            ON public.daily_weather_history FOR SELECT TO anon, authenticated USING (true);
-        END IF;
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_policies
-          WHERE schemaname = 'public' AND tablename = 'hourly_telemetry'
-            AND policyname = 'Public read hourly telemetry'
-        ) THEN
-          CREATE POLICY "Public read hourly telemetry"
-            ON public.hourly_telemetry FOR SELECT TO anon, authenticated USING (true);
-        END IF;
-      END $$;
-
-      GRANT USAGE ON SCHEMA public TO anon, authenticated;
-      GRANT SELECT ON public.daily_weather_history TO anon, authenticated;
-      GRANT SELECT ON public.hourly_telemetry TO anon, authenticated;
-    `);
-    schemaReady = true;
-  } finally {
-    await sql.end();
-  }
+  return {
+    city_key: cityKey,
+    city_name: cityName,
+    timestamp_iso: ts,
+    date,
+    pm25: Number(raw.pm25 ?? 0),
+    pm10: Number(raw.pm10 ?? 0),
+    no2: Number(raw.no2 ?? 0),
+    o3: Number(raw.o3 ?? 0),
+    co: Number(raw.co ?? 0),
+    us_aqi: Number(raw.us_aqi ?? 0),
+    european_aqi: Number(raw.european_aqi ?? 0),
+    temperature_c: Number(raw.temperature_c ?? 0),
+    humidity_pct: Number(raw.humidity_pct ?? 0),
+    wind_speed_kmh: Number(raw.wind_speed_kmh ?? 0),
+    boundary_layer_m: Number(raw.boundary_layer_m ?? 0),
+    inversion_risk: sanitizeString(raw.inversion_risk, 30) || "moderate",
+    source: sanitizeString(raw.source, 30) || "open-meteo",
+    updated_at: new Date().toISOString(),
+  };
 }
 
 Deno.serve(async (req: Request) => {
@@ -113,32 +94,31 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) {
-    return new Response(
-      JSON.stringify({ error: "Missing Supabase server runtime configuration" }),
-      { status: 500, headers: { "Content-Type": "application/json" } },
-    );
+    return new Response(JSON.stringify({ error: "Missing runtime env" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
-  let body: IngestPayload;
+  let body: { dailyRows?: unknown[]; hourlyRows?: unknown[] };
   try {
-    body = (await req.json()) as IngestPayload;
+    body = (await req.json()) as { dailyRows?: unknown[]; hourlyRows?: unknown[] };
   } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON payload" }), {
+    return new Response(JSON.stringify({ error: "Invalid JSON" }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
     });
   }
 
-  await ensureSchema();
-  if (body.initOnly) {
-    return new Response(JSON.stringify({ ok: true, schemaReady }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+  const dailyRows = (Array.isArray(body.dailyRows) ? body.dailyRows.slice(0, 60) : [])
+    .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+    .map(pickDailyRow)
+    .filter((r): r is NonNullable<typeof r> => r !== null);
 
-  const dailyRows = Array.isArray(body.dailyRows) ? body.dailyRows.slice(0, 60) : [];
-  const hourlyRows = Array.isArray(body.hourlyRows) ? body.hourlyRows.slice(0, 300) : [];
+  const hourlyRows = (Array.isArray(body.hourlyRows) ? body.hourlyRows.slice(0, 300) : [])
+    .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === "object"))
+    .map(pickHourlyRow)
+    .filter((r): r is NonNullable<typeof r> => r !== null);
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false },

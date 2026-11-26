@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { z } from 'zod';
 import { buildRecommendationsAndLedger } from '../shared/impactEngine.js';
 import type { PlanResponse } from '../shared/types.js';
+import { createDailyBackupSnapshot } from './backup.js';
 import { serverConfig } from './config.js';
 import {
   answerAssistantQuestion,
@@ -16,17 +17,38 @@ import {
   WINTER_SMOG_PRESETS,
 } from './openMeteo.js';
 import {
+  adminLimiter,
+  aiEndpointLimiter,
+  geoSearchLimiter,
+  requireAdminAuth,
+  sanitizeText,
+  verifyWebhookSignature,
+} from './security.js';
+import {
   getDatabaseStatus,
   getStoredCityHistory,
 } from './supabaseStore.js';
 
 const locationSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  country: z.string().trim().min(1).max(120).default('India'),
-  admin1: z.string().trim().max(120).optional(),
+  name: z
+    .string()
+    .transform((s) => sanitizeText(s, 120))
+    .pipe(z.string().min(1).max(120)),
+  country: z
+    .string()
+    .transform((s) => sanitizeText(s, 120))
+    .pipe(z.string().min(1).max(120))
+    .default('India'),
+  admin1: z
+    .string()
+    .transform((s) => sanitizeText(s, 120))
+    .optional(),
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
-  timezone: z.string().trim().max(80).optional(),
+  timezone: z
+    .string()
+    .transform((s) => sanitizeText(s, 80))
+    .optional(),
 });
 
 const householdProfileSchema = z.object({
@@ -72,23 +94,41 @@ const householdProfileSchema = z.object({
 const planRequestSchema = z.object({
   location: locationSchema,
   profile: householdProfileSchema,
-  adoptedActionIds: z.array(z.string().max(80)).max(30).default([]),
+  adoptedActionIds: z
+    .array(z.string().transform((s) => sanitizeText(s, 80)))
+    .max(30)
+    .default([]),
 });
 
 const chatRequestSchema = z.object({
-  question: z.string().trim().min(2).max(1000),
+  question: z
+    .string()
+    .transform((s) => sanitizeText(s, 1000))
+    .pipe(z.string().min(2).max(1000)),
   location: locationSchema,
   profile: householdProfileSchema,
-  adoptedActionIds: z.array(z.string().max(80)).max(30).default([]),
+  adoptedActionIds: z
+    .array(z.string().transform((s) => sanitizeText(s, 80)))
+    .max(30)
+    .default([]),
   history: z
     .array(
       z.object({
         role: z.enum(['user', 'assistant']),
-        content: z.string().max(2000),
+        content: z.string().transform((s) => sanitizeText(s, 2000)),
       }),
     )
     .max(10)
     .default([]),
+});
+
+const webhookRefreshSchema = z.object({
+  cityName: z
+    .string()
+    .transform((s) => sanitizeText(s, 120))
+    .pipe(z.string().min(1).max(120)),
+  latitude: z.number().finite().min(6.4).max(37.6),
+  longitude: z.number().finite().min(68.0).max(97.5),
 });
 
 function asyncHandler(
@@ -112,7 +152,8 @@ function parseCoords(
     lonRaw.trim() === ''
   ) {
     res.status(400).json({
-      error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+      error:
+        'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
     });
     return null;
   }
@@ -128,7 +169,8 @@ function parseCoords(
     lon > 180
   ) {
     res.status(400).json({
-      error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+      error:
+        'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
     });
     return null;
   }
@@ -152,7 +194,13 @@ export function createApiRouter(): Router {
           model: serverConfig.geminiModel,
           supportsSessionKeyHeader: true,
         },
-        database,
+        database: {
+          provider: database.provider,
+          supabaseConfigured: database.supabaseConfigured,
+          storedDailyRows: database.storedDailyRows,
+          storedHourlyRows: database.storedHourlyRows,
+          lastSyncedAt: database.lastSyncedAt,
+        },
       });
     }),
   );
@@ -161,7 +209,14 @@ export function createApiRouter(): Router {
     '/database/status',
     asyncHandler(async (_req, res) => {
       const status = await getDatabaseStatus();
-      res.json(status);
+      res.json({
+        provider: status.provider,
+        supabaseConfigured: status.supabaseConfigured,
+        storedDailyRows: status.storedDailyRows,
+        storedHourlyRows: status.storedHourlyRows,
+        storedCities: status.storedCities,
+        lastSyncedAt: status.lastSyncedAt,
+      });
     }),
   );
 
@@ -171,8 +226,8 @@ export function createApiRouter(): Router {
       const coords = parseCoords(req, res);
       if (!coords) return;
       const name =
-        typeof req.query.name === 'string' && req.query.name.trim()
-          ? req.query.name.trim().slice(0, 120)
+        typeof req.query.name === 'string' && sanitizeText(req.query.name, 120)
+          ? sanitizeText(req.query.name, 120)
           : `City (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
       const history = await getStoredCityHistory({
         name,
@@ -190,8 +245,10 @@ export function createApiRouter(): Router {
 
   router.get(
     '/locations/search',
+    geoSearchLimiter,
     asyncHandler(async (req, res) => {
-      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+      const q =
+        typeof req.query.q === 'string' ? sanitizeText(req.query.q, 100) : '';
       const locations = await searchLocations(q);
       res.json({ locations });
     }),
@@ -199,6 +256,7 @@ export function createApiRouter(): Router {
 
   router.get(
     '/locations/reverse',
+    geoSearchLimiter,
     asyncHandler(async (req, res) => {
       const coords = parseCoords(req, res);
       if (!coords) return;
@@ -209,6 +267,7 @@ export function createApiRouter(): Router {
 
   router.get(
     '/locations/ip',
+    geoSearchLimiter,
     asyncHandler(async (req, res) => {
       const forwarded = req.header('x-forwarded-for');
       const clientIp = forwarded || req.ip || req.socket.remoteAddress;
@@ -219,23 +278,22 @@ export function createApiRouter(): Router {
 
   router.get(
     '/timeline',
+    geoSearchLimiter,
     asyncHandler(async (req, res) => {
       const coords = parseCoords(req, res);
       if (!coords) return;
 
-      const name =
-        typeof req.query.name === 'string' && req.query.name.trim()
-          ? req.query.name.trim().slice(0, 120)
-          : `City (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
-      const admin1 =
-        typeof req.query.admin1 === 'string' && req.query.admin1.trim()
-          ? req.query.admin1.trim().slice(0, 120)
-          : undefined;
+      const rawName =
+        typeof req.query.name === 'string' ? sanitizeText(req.query.name, 120) : '';
+      const rawAdmin =
+        typeof req.query.admin1 === 'string'
+          ? sanitizeText(req.query.admin1, 120)
+          : '';
 
       const timeline = await fetchWeatherTimeline({
-        name,
+        name: rawName || `City (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`,
         country: 'India',
-        admin1,
+        admin1: rawAdmin || undefined,
         latitude: coords.lat,
         longitude: coords.lon,
         timezone: 'Asia/Kolkata',
@@ -246,27 +304,26 @@ export function createApiRouter(): Router {
 
   router.get(
     '/air-quality',
+    geoSearchLimiter,
     asyncHandler(async (req, res) => {
       const coords = parseCoords(req, res);
       if (!coords) return;
 
-      const name =
-        typeof req.query.name === 'string' && req.query.name.trim()
-          ? req.query.name.trim().slice(0, 120)
-          : `Location (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
-      const country =
-        typeof req.query.country === 'string' && req.query.country.trim()
-          ? req.query.country.trim().slice(0, 120)
-          : 'India';
-      const admin1 =
-        typeof req.query.admin1 === 'string' && req.query.admin1.trim()
-          ? req.query.admin1.trim().slice(0, 120)
-          : undefined;
+      const rawName =
+        typeof req.query.name === 'string' ? sanitizeText(req.query.name, 120) : '';
+      const rawCountry =
+        typeof req.query.country === 'string'
+          ? sanitizeText(req.query.country, 120)
+          : '';
+      const rawAdmin =
+        typeof req.query.admin1 === 'string'
+          ? sanitizeText(req.query.admin1, 120)
+          : '';
 
       const snapshot = await fetchAirQualitySnapshot({
-        name,
-        country,
-        admin1,
+        name: rawName || `Location (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`,
+        country: rawCountry || 'India',
+        admin1: rawAdmin || undefined,
         latitude: coords.lat,
         longitude: coords.lon,
       });
@@ -276,12 +333,12 @@ export function createApiRouter(): Router {
 
   router.post(
     '/plan',
+    aiEndpointLimiter,
     asyncHandler(async (req, res) => {
       const parsed = planRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid plan request payload',
-          details: parsed.error.flatten(),
         });
         return;
       }
@@ -289,7 +346,7 @@ export function createApiRouter(): Router {
       const { location, profile, adoptedActionIds } = parsed.data;
       const overrideKey =
         typeof req.header('x-gemini-api-key') === 'string'
-          ? req.header('x-gemini-api-key')
+          ? sanitizeText(req.header('x-gemini-api-key')!, 200)
           : undefined;
 
       const snapshot = await fetchAirQualitySnapshot(location);
@@ -321,12 +378,12 @@ export function createApiRouter(): Router {
 
   router.post(
     '/assistant/chat',
+    aiEndpointLimiter,
     asyncHandler(async (req, res) => {
       const parsed = chatRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
           error: 'Invalid chat request payload',
-          details: parsed.error.flatten(),
         });
         return;
       }
@@ -335,7 +392,7 @@ export function createApiRouter(): Router {
         parsed.data;
       const overrideKey =
         typeof req.header('x-gemini-api-key') === 'string'
-          ? req.header('x-gemini-api-key')
+          ? sanitizeText(req.header('x-gemini-api-key')!, 200)
           : undefined;
 
       const snapshot = await fetchAirQualitySnapshot(location);
@@ -360,7 +417,61 @@ export function createApiRouter(): Router {
     }),
   );
 
-  // Explicit 404 JSON for unknown /api/* endpoints
+  // Protected Admin Endpoints (requires HAZELINE_ADMIN_TOKEN)
+  router.get(
+    '/admin/security-status',
+    adminLimiter,
+    requireAdminAuth,
+    asyncHandler(async (_req, res) => {
+      const db = await getDatabaseStatus();
+      res.json({
+        environment: serverConfig.nodeEnv,
+        corsLocked: true,
+        rateLimitingEnabled: true,
+        rlsExpectedOnSupabase: true,
+        webhookVerificationConfigured: Boolean(serverConfig.webhookSecret),
+        apiAuthEnabled: Boolean(serverConfig.apiAccessToken),
+        database: db,
+      });
+    }),
+  );
+
+  router.post(
+    '/admin/backup',
+    adminLimiter,
+    requireAdminAuth,
+    asyncHandler(async (_req, res) => {
+      const backup = await createDailyBackupSnapshot();
+      res.json({ ok: true, backup });
+    }),
+  );
+
+  // HMAC-SHA256 Signed Webhook Endpoint
+  router.post(
+    '/webhooks/telemetry-refresh',
+    adminLimiter,
+    verifyWebhookSignature,
+    asyncHandler(async (req, res) => {
+      const parsed = webhookRefreshSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid webhook payload.' });
+        return;
+      }
+      const timeline = await fetchWeatherTimeline({
+        name: parsed.data.cityName,
+        country: 'India',
+        latitude: parsed.data.latitude,
+        longitude: parsed.data.longitude,
+        timezone: 'Asia/Kolkata',
+      });
+      res.json({
+        ok: true,
+        city: timeline.location.name,
+        daysSynced: timeline.past30Days.length + timeline.next7Days.length,
+      });
+    }),
+  );
+
   router.use((_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });

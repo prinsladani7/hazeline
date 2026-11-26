@@ -4,17 +4,33 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { scheduleDailyBackups } from './backup.js';
 import { serverConfig } from './config.js';
 import { createApiRouter } from './routes.js';
+import {
+  buildCorsOptions,
+  enforceHttpsInProduction,
+  extraSecurityHeaders,
+  globalApiLimiter,
+  guardAgainstMaliciousInput,
+  requireApiAuthAndOrigin,
+} from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
 
+  app.use(enforceHttpsInProduction);
+  app.use(extraSecurityHeaders);
   app.use(
     helmet({
+      hsts:
+        serverConfig.nodeEnv === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+          : false,
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -23,14 +39,29 @@ export function createApp(): express.Express {
           imgSrc: ["'self'", 'data:'],
           connectSrc: ["'self'"],
           scriptSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+          upgradeInsecureRequests:
+            serverConfig.nodeEnv === 'production' ? [] : null,
         },
       },
     }),
   );
-  app.use(cors());
-  app.use(express.json({ limit: '512kb' }));
 
-  app.use('/api', createApiRouter());
+  app.use(cors(buildCorsOptions()));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
+  app.use(guardAgainstMaliciousInput);
+
+  app.use('/api', globalApiLimiter, requireApiAuthAndOrigin, createApiRouter());
 
   // Serve built Vite SPA when available (dist/server/server -> ../../client)
   const candidateClientDirs = [
@@ -52,17 +83,27 @@ export function createApp(): express.Express {
     });
   }
 
-  // Centralized Express error middleware (malformed JSON 400 + unexpected 500)
+  // Centralized Express error middleware (never exposes stack traces)
   app.use(
     (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      const syntaxErr = err as { type?: string; status?: number; message?: string };
-      if (syntaxErr?.type === 'entity.parse.failed' || syntaxErr?.status === 400) {
+      const errObj = err as { type?: string; status?: number; message?: string };
+      if (errObj?.message === 'Origin not allowed by CORS policy') {
+        res.status(403).json({ error: 'Cross-origin request denied.' });
+        return;
+      }
+      if (errObj?.type === 'entity.parse.failed' || errObj?.status === 400) {
         res.status(400).json({
           error: 'Malformed JSON payload in request body.',
         });
         return;
       }
-      console.error('[HazeLine] Unhandled server error:', err);
+      if (errObj?.type === 'entity.too.large' || errObj?.status === 413) {
+        res.status(413).json({
+          error: 'Request payload too large.',
+        });
+        return;
+      }
+      console.error('[HazeLine] Unhandled server error:', errObj?.message ?? err);
       res.status(500).json({
         error: 'Internal server error while processing your request.',
       });
@@ -78,6 +119,7 @@ const isMainModule =
 
 if (isMainModule) {
   const app = createApp();
+  const backupTimer = scheduleDailyBackups();
   const server = app.listen(serverConfig.port, () => {
     console.log(
       `[HazeLine] Server listening on http://localhost:${serverConfig.port} (${serverConfig.nodeEnv})`,
@@ -91,12 +133,13 @@ if (isMainModule) {
       );
       process.exit(1);
     }
-    console.error('[HazeLine] Server failed to start:', err);
+    console.error('[HazeLine] Server failed to start:', err.message);
     process.exit(1);
   });
 
   const shutdown = (signal: string) => {
     console.log(`[HazeLine] Received ${signal}, shutting down cleanly...`);
+    clearInterval(backupTimer);
     server.close(() => process.exit(0));
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
