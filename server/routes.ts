@@ -8,6 +8,7 @@ import {
   synthesizeFamilyPlan,
 } from './genaiService.js';
 import {
+  detectIndianLocationByIp,
   fetchAirQualitySnapshot,
   fetchWeatherTimeline,
   reverseIndianLocation,
@@ -166,6 +167,16 @@ export function createApiRouter(): Router {
       const coords = parseCoords(req, res);
       if (!coords) return;
       const result = await reverseIndianLocation(coords.lat, coords.lon);
+      res.json(result);
+    }),
+  );
+
+  router.get(
+    '/locations/ip',
+    asyncHandler(async (req, res) => {
+      const forwarded = req.header('x-forwarded-for');
+      const clientIp = forwarded || req.ip || req.socket.remoteAddress;
+      const result = await detectIndianLocationByIp(clientIp);
       res.json(result);
     }),
   );

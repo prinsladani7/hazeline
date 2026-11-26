@@ -21,6 +21,7 @@ import {
   DEFAULT_HOUSEHOLD_PROFILE,
 } from '@shared/impactEngine';
 import {
+  detectIpLocationApi,
   fetchAirQualityApi,
   fetchHealth,
   fetchLocationPresets,
@@ -83,38 +84,86 @@ export const App: React.FC = () => {
   const cityAbortRef = useRef<AbortController | null>(null);
   const planReqIdRef = useRef(0);
 
-  const detectBrowserLocation = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+  const fallbackToIpLocation = useCallback(async (reasonLabel: string) => {
+    try {
+      const ipRes = await detectIpLocationApi();
+      setLocation(ipRes.location);
+      setGeoStatusNote(`${reasonLabel} ${ipRes.note}`.trim());
+    } catch {
       setGeoStatusNote(
-        'Browser GPS unavailable — showing New Delhi (or pick any Indian city).',
+        `${reasonLabel} Showing New Delhi — search or pick your Indian city above.`,
       );
-      return;
+    } finally {
+      setDetectingLocation(false);
     }
+  }, []);
 
-    setDetectingLocation(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
+  const detectBrowserLocation = useCallback(
+    (manualTrigger = false) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setDetectingLocation(true);
+        void fallbackToIpLocation('Browser GPS unavailable.');
+        return;
+      }
+
+      if (typeof window !== 'undefined' && !window.isSecureContext) {
+        setDetectingLocation(true);
+        void fallbackToIpLocation(
+          'Browser GPS requires HTTPS or localhost.',
+        );
+        return;
+      }
+
+      setDetectingLocation(true);
+      setGeoStatusNote('Detecting your city via GPS...');
+
+      const handleSuccess = (pos: GeolocationPosition) => {
         void reverseLocateApi(pos.coords.latitude, pos.coords.longitude)
           .then((res) => {
             setLocation(res.location);
             setGeoStatusNote(res.note);
+            setDetectingLocation(false);
           })
           .catch(() => {
-            setGeoStatusNote(
-              'Could not match GPS city — pick any Indian city below.',
+            void fallbackToIpLocation('GPS coordinates lookup failed.');
+          });
+      };
+
+      const describeGpsError = (err: GeolocationPositionError) => {
+        if (err.code === 1) return 'Browser location permission denied.';
+        if (err.code === 2) return 'GPS signal unavailable on this device.';
+        return 'GPS timed out.';
+      };
+
+      navigator.geolocation.getCurrentPosition(
+        handleSuccess,
+        (firstErr) => {
+          // If high-accuracy timed out or failed on Windows, retry once with low-accuracy before IP fallback
+          if (manualTrigger && firstErr.code !== 1) {
+            navigator.geolocation.getCurrentPosition(
+              handleSuccess,
+              (secondErr) => {
+                void fallbackToIpLocation(describeGpsError(secondErr));
+              },
+              {
+                enableHighAccuracy: false,
+                timeout: 8000,
+                maximumAge: 60_000,
+              },
             );
-          })
-          .finally(() => setDetectingLocation(false));
-      },
-      () => {
-        setGeoStatusNote(
-          'Location permission not granted — showing New Delhi (click "Use My City" anytime).',
-        );
-        setDetectingLocation(false);
-      },
-      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
-    );
-  }, []);
+            return;
+          }
+          void fallbackToIpLocation(describeGpsError(firstErr));
+        },
+        {
+          enableHighAccuracy: manualTrigger,
+          timeout: 12000,
+          maximumAge: manualTrigger ? 0 : 600_000,
+        },
+      );
+    },
+    [fallbackToIpLocation],
+  );
 
   useEffect(() => {
     void fetchHealth()
@@ -125,7 +174,7 @@ export const App: React.FC = () => {
         if (list.length > 0) setPresets(list);
       })
       .catch(() => {});
-    detectBrowserLocation();
+    detectBrowserLocation(false);
   }, [detectBrowserLocation]);
 
   const loadCityData = useCallback(async (target: LocationTarget) => {
@@ -296,7 +345,7 @@ export const App: React.FC = () => {
             setLocation(loc);
           }}
           onRefresh={() => void loadCityData(location)}
-          onDetectLocation={detectBrowserLocation}
+          onDetectLocation={() => detectBrowserLocation(true)}
           isLoading={loadingTelemetry}
           detectingLocation={detectingLocation}
           geoStatusNote={geoStatusNote}

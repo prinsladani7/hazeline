@@ -107,6 +107,14 @@ export async function reverseLocateApi(
   );
 }
 
+export async function detectIpLocationApi(): Promise<ReverseLocationResult> {
+  return requestJson<ReverseLocationResult>(
+    '/api/locations/ip',
+    undefined,
+    'Network location lookup failed',
+  );
+}
+
 export async function fetchTimelineApi(
   loc: LocationTarget,
   signal?: AbortSignal,

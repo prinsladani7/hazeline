@@ -38,6 +38,11 @@ describe('HazeLine Express API endpoints', () => {
     expect(outside.status).toBe(200);
     expect(outside.body.insideIndia).toBe(false);
     expect(outside.body.location.name).toBe('New Delhi');
+
+    const ipRes = await request(app).get('/api/locations/ip');
+    expect(ipRes.status).toBe(200);
+    expect(ipRes.body.location.country).toBe('India');
+    expect(typeof ipRes.body.note).toBe('string');
   });
 
   it('GET /api/timeline returns past 7 days, past 30 days, and next 7 days forecast', async () => {

@@ -146,8 +146,13 @@ export async function reverseIndianLocation(
         countryCode?: string;
       };
       if (json.countryCode === 'IN') {
+        const rawCity = json.city?.trim() || json.locality?.trim() || '';
+        const cleanedCity = rawCity
+          .replace(/\s+(Taluka|Tehsil|Sub-?district|Mandal|Urban|Rural)$/i, '')
+          .trim();
         const cityName =
-          json.city?.trim() || json.locality?.trim() || nearest.city.name;
+          cleanedCity ||
+          (nearest.distanceKm <= 40 ? nearest.city.name : 'India Location');
         return {
           location: {
             name: cityName,
@@ -158,7 +163,7 @@ export async function reverseIndianLocation(
             timezone: 'Asia/Kolkata',
           },
           insideIndia: true,
-          note: `Auto-detected your browser location: ${cityName}${json.principalSubdivision ? `, ${json.principalSubdivision}` : ''}.`,
+          note: `📍 GPS detected: ${cityName}${json.principalSubdivision ? `, ${json.principalSubdivision}` : ''}.`,
         };
       }
     }
@@ -175,8 +180,76 @@ export async function reverseIndianLocation(
     insideIndia: true,
     note:
       nearest.distanceKm <= 15
-        ? `Auto-detected near ${nearest.city.name}, ${nearest.city.admin1}.`
-        : `Auto-detected coordinates (~${nearest.distanceKm} km from ${nearest.city.name}).`,
+        ? `📍 GPS detected near ${nearest.city.name}, ${nearest.city.admin1}.`
+        : `📍 GPS coordinates matched (~${nearest.distanceKm} km from ${nearest.city.name}).`,
+  };
+}
+
+function isPrivateOrLocalIp(ip: string): boolean {
+  if (!ip) return true;
+  if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('169.254.')) {
+    return true;
+  }
+  const m172 = ip.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  return false;
+}
+
+export async function detectIndianLocationByIp(
+  rawIp?: string,
+): Promise<ReverseLocationResult> {
+  const cleanedIp = (rawIp ?? '')
+    .split(',')[0]
+    ?.trim()
+    .replace(/^::ffff:/i, '');
+
+  const ipUrl =
+    cleanedIp && !isPrivateOrLocalIp(cleanedIp)
+      ? `https://ipwho.is/${encodeURIComponent(cleanedIp)}`
+      : 'https://ipwho.is/';
+
+  try {
+    const res = await fetch(ipUrl, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        success?: boolean;
+        country_code?: string;
+        city?: string;
+        region?: string;
+        latitude?: number;
+        longitude?: number;
+      };
+      if (
+        json.success &&
+        json.country_code === 'IN' &&
+        typeof json.latitude === 'number' &&
+        typeof json.longitude === 'number'
+      ) {
+        const nearest = findNearestIndianCity(json.latitude, json.longitude);
+        const cityName = json.city?.trim() || nearest.city.name;
+        return {
+          location: {
+            name: cityName,
+            country: 'India',
+            admin1: json.region?.trim() || nearest.city.admin1,
+            latitude: json.latitude,
+            longitude: json.longitude,
+            timezone: 'Asia/Kolkata',
+          },
+          insideIndia: true,
+          note: `🌐 Browser GPS unavailable — auto-detected via network near ${cityName}${json.region ? `, ${json.region}` : ''}.`,
+        };
+      }
+    }
+  } catch {
+    // Fall through to default Indian city
+  }
+
+  return {
+    location: INDIA_WATCHLIST_CITIES[0]!,
+    insideIndia: true,
+    note: 'Showing New Delhi (enable browser location or search your Indian city above).',
   };
 }
 
