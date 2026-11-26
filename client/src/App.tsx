@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
+  DatabaseStatus,
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
@@ -23,6 +24,7 @@ import {
 import {
   detectIpLocationApi,
   fetchAirQualityApi,
+  fetchDatabaseStatusApi,
   fetchHealth,
   fetchLocationPresets,
   fetchPlanApi,
@@ -76,6 +78,7 @@ export const App: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
+  const [dbStatus, setDbStatus] = useState<DatabaseStatus | null>(null);
   const [serverKeyConfigured, setServerKeyConfigured] = useState(false);
   const [sessionGeminiKey, setSessionGeminiKey] = useState('');
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
@@ -167,7 +170,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void fetchHealth()
-      .then((h) => setServerKeyConfigured(h.genai.serverKeyConfigured))
+      .then((h) => {
+        setServerKeyConfigured(h.genai.serverKeyConfigured);
+        if (h.database) setDbStatus(h.database);
+      })
       .catch(() => {});
     void fetchLocationPresets()
       .then((list) => {
@@ -208,6 +214,11 @@ export const App: React.FC = () => {
 
     if (tlRes.status === 'fulfilled') {
       setTimeline(tlRes.value);
+      setTimeout(() => {
+        void fetchDatabaseStatusApi()
+          .then(setDbStatus)
+          .catch(() => {});
+      }, 450);
     } else {
       setTimeline(null);
       setTimelineError(
@@ -507,7 +518,10 @@ export const App: React.FC = () => {
 
                 {activeTab === 'outlook' &&
                   (timeline ? (
-                    <WeatherOutlookPanel timeline={timeline} />
+                    <WeatherOutlookPanel
+                      timeline={timeline}
+                      dbStatus={dbStatus}
+                    />
                   ) : timelineError ? (
                     <div className="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2" role="alert">
                       <span>{timelineError}</span>

@@ -10,6 +10,9 @@ coverage/
 .env.local
 .env.*.local
 
+# Local fallback database
+data/
+
 # OS & editor files
 .DS_Store
 Thumbs.db

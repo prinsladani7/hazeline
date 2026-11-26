@@ -9,11 +9,19 @@ import {
   Thermometer,
   Sparkles,
   AlertTriangle,
+  Database,
+  Clock,
 } from 'lucide-react';
-import type { DailyWeatherPoint, WeatherTimeline } from '@shared/types';
+import type {
+  DailyWeatherPoint,
+  DatabaseStatus,
+  WeatherTimeline,
+} from '@shared/types';
+import { classifyPm25 } from '@shared/aqi';
 
 interface WeatherOutlookPanelProps {
   timeline: WeatherTimeline;
+  dbStatus?: DatabaseStatus | null;
 }
 
 type TimelineRangeTab = 'next7' | 'past7' | 'past30';
@@ -32,20 +40,37 @@ function WeatherSymbol({
   return <Sun size={size} className="text-ochre" />;
 }
 
+function formatHourShort(iso: string): string {
+  const m = iso.match(/T(\d{2}):(\d{2})/);
+  if (!m) return iso;
+  const h = Number(m[1]);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:00 ${suffix}`;
+}
+
 export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
   timeline,
+  dbStatus,
 }) => {
   const [rangeTab, setRangeTab] = useState<TimelineRangeTab>('next7');
-  const [selectedMonthDay, setSelectedMonthDay] =
-    useState<DailyWeatherPoint | null>(
-      timeline.past30Days[timeline.past30Days.length - 1] ?? null,
-    );
+  const [selectedDayDate, setSelectedDayDate] = useState<string>(
+    timeline.next7Days[0]?.date ?? timeline.past7Days[0]?.date ?? '',
+  );
 
   useEffect(() => {
-    setSelectedMonthDay(
-      timeline.past30Days[timeline.past30Days.length - 1] ?? null,
-    );
-  }, [timeline]);
+    if (rangeTab === 'next7') {
+      setSelectedDayDate(timeline.next7Days[0]?.date ?? '');
+    } else if (rangeTab === 'past7') {
+      setSelectedDayDate(
+        timeline.past7Days[timeline.past7Days.length - 1]?.date ?? '',
+      );
+    } else {
+      setSelectedDayDate(
+        timeline.past30Days[timeline.past30Days.length - 1]?.date ?? '',
+      );
+    }
+  }, [timeline, rangeTab]);
 
   const activeList =
     rangeTab === 'next7'
@@ -54,6 +79,15 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
         ? timeline.past7Days
         : timeline.past30Days;
 
+  const selectedDayObj =
+    activeList.find((d) => d.date === selectedDayDate) ??
+    timeline.next7Days[0] ??
+    timeline.past30Days[timeline.past30Days.length - 1] ??
+    null;
+
+  const selectedDayHours =
+    (selectedDayObj && timeline.hourlyByDate?.[selectedDayObj.date]) ?? [];
+
   const maxMonthPm = Math.max(
     60,
     ...timeline.past30Days.map((d) => d.avgPm25 ?? 0),
@@ -61,7 +95,7 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
 
   return (
     <div className="d-grid gap-3">
-      {/* Header + Next Week Prediction Summary */}
+      {/* Header + Database Sync Pill + Next Week Prediction Summary */}
       <div className="card">
         <div className="card-body p-3 p-md-4">
           <div className="d-flex justify-content-between align-items-start flex-wrap gap-3">
@@ -71,7 +105,8 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
               </span>
               <div>
                 <div className="form-label-caps text-sky mb-0">
-                  Weather &amp; Smog History + Prediction · {timeline.location.name}
+                  Weather &amp; Smog History + Prediction ·{' '}
+                  {timeline.location.name}
                 </div>
                 <h2 className="h3 mb-0">
                   Past Week, Past Month &amp; Next 7 Days Forecast
@@ -79,7 +114,7 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
               </div>
             </div>
 
-            <div className="d-flex flex-wrap gap-1">
+            <div className="d-flex flex-wrap gap-1 align-items-center">
               <button
                 type="button"
                 onClick={() => setRangeTab('next7')}
@@ -116,8 +151,24 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
             </div>
           </div>
 
+          {/* Database Storage Status Strip */}
+          {dbStatus && (
+            <div className="mt-3 p-2 px-3 rounded-3 bg-muted-warm border d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+              <span className="d-inline-flex align-items-center gap-2 fw-semibold">
+                <Database size={15} className="text-pine" />
+                {dbStatus.provider === 'supabase'
+                  ? 'Supabase Cloud DB Connected'
+                  : 'Local Persistent DB Active (Supabase schema ready in .env)'}
+              </span>
+              <span className="mono text-body-secondary">
+                Stored: <strong>{dbStatus.storedDailyRows}</strong> days ·{' '}
+                <strong>{dbStatus.storedHourlyRows}</strong> hourly records
+              </span>
+            </div>
+          )}
+
           {/* Easy-to-read Next Week Outlook Banner */}
-          <div className="mt-3 p-3 rounded-3 bg-sky-soft border d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div className="mt-2 p-3 rounded-3 bg-sky-soft border d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div className="small text-body">
               <strong className="text-sky">🔮 Next Week Prediction: </strong>
               {timeline.nextWeekOutlook.headline}
@@ -134,7 +185,6 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
             </div>
           </div>
 
-          {/* Monthly Snapshot Tiles when viewing Past 30 Days (or always as quick context) */}
           <div className="row g-2 mt-2">
             <div className="col-6 col-md-3">
               <div className="p-2 px-3 rounded-3 bg-ochre-soft h-100">
@@ -145,7 +195,8 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                   {timeline.monthStats.avgTempC}°C avg
                 </div>
                 <div className="small text-body-secondary">
-                  {timeline.monthStats.minTempC}° to {timeline.monthStats.maxTempC}°C
+                  {timeline.monthStats.minTempC}° to{' '}
+                  {timeline.monthStats.maxTempC}°C
                 </div>
               </div>
             </div>
@@ -197,7 +248,7 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
         </div>
       </div>
 
-      {/* Past 30-Day Color Bar Chart */}
+      {/* Past 30-Day Color Bar Chart OR Past/Next 7-Day Clickable Cards */}
       {rangeTab === 'past30' ? (
         <div className="card">
           <div className="card-body p-3 p-md-4">
@@ -207,29 +258,26 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                   Last 30 Days Daily Air &amp; Weather Strip
                 </h3>
                 <div className="small text-body-secondary">
-                  Tap or hover any day bar below to inspect that day’s weather &amp; smog level.
+                  Click any day bar below to inspect all 24 hours of that day.
                 </div>
               </div>
-              {selectedMonthDay && (
+              {selectedDayObj && (
                 <div className="p-2 px-3 rounded-3 bg-paper-soft border small">
-                  <strong className="me-2">{selectedMonthDay.label}:</strong>
+                  <strong className="me-2">{selectedDayObj.label}:</strong>
                   <span className="mono me-2">
-                    🌡️ {selectedMonthDay.tempMinC}°–{selectedMonthDay.tempMaxC}°C
+                    🌡️ {selectedDayObj.tempMinC}°–{selectedDayObj.tempMaxC}°C
                   </span>
                   <span className="mono me-2">
-                    💨 {selectedMonthDay.windMaxKmh} km/h
+                    💨 {selectedDayObj.windMaxKmh} km/h
                   </span>
-                  {selectedMonthDay.rainMm > 0 && (
+                  {selectedDayObj.rainMm > 0 && (
                     <span className="mono me-2">
-                      🌧️ {selectedMonthDay.rainMm} mm
+                      🌧️ {selectedDayObj.rainMm} mm
                     </span>
                   )}
-                  <strong
-                    className="mono"
-                    style={{ color: selectedMonthDay.color }}
-                  >
-                    PM₂.₅: {selectedMonthDay.avgPm25 ?? '—'} µg/m³ (
-                    {selectedMonthDay.band ?? 'N/A'})
+                  <strong className="mono" style={{ color: selectedDayObj.color }}>
+                    PM₂.₅: {selectedDayObj.avgPm25 ?? '—'} µg/m³ (
+                    {selectedDayObj.band ?? 'N/A'})
                   </strong>
                 </div>
               )}
@@ -241,14 +289,16 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
             >
               {timeline.past30Days.map((day) => {
                 const pm = day.avgPm25 ?? 20;
-                const heightPct = Math.max(12, Math.round((pm / maxMonthPm) * 100));
-                const isSelected = selectedMonthDay?.date === day.date;
+                const heightPct = Math.max(
+                  12,
+                  Math.round((pm / maxMonthPm) * 100),
+                );
+                const isSelected = selectedDayObj?.date === day.date;
                 return (
                   <button
                     key={day.date}
                     type="button"
-                    onMouseEnter={() => setSelectedMonthDay(day)}
-                    onClick={() => setSelectedMonthDay(day)}
+                    onClick={() => setSelectedDayDate(day.date)}
                     title={`${day.label}: ${day.avgPm25 ?? '—'} µg/m³, ${day.tempMaxC}°C`}
                     className="btn p-0 border-0 d-flex flex-column align-items-center justify-content-end flex-grow-1"
                     style={{ minWidth: 14, height: '100%' }}
@@ -259,7 +309,7 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                         maxWidth: 22,
                         height: `${heightPct}%`,
                         backgroundColor: day.color,
-                        opacity: isSelected ? 1 : 0.8,
+                        opacity: isSelected ? 1 : 0.78,
                         borderRadius: '4px 4px 0 0',
                         outline: isSelected ? '2px solid #181a1d' : 'none',
                       }}
@@ -277,75 +327,168 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
           </div>
         </div>
       ) : (
-        /* Next 7 Days or Past 7 Days Cards */
         <div className="row g-2">
-          {activeList.map((day) => (
-            <div key={day.date} className="col-12 col-sm-6 col-xl-4">
-              <div
-                className="card h-100"
-                style={{
-                  borderTop: `4px solid ${day.color}`,
-                }}
-              >
-                <div className="card-body p-3">
-                  <div className="d-flex justify-content-between align-items-center">
-                    <div className="d-flex align-items-center gap-2">
-                      <span className="icon-tile bg-muted-warm">
-                        <WeatherSymbol icon={day.weatherIcon} size={18} />
-                      </span>
-                      <div>
-                        <div className="fw-bold small">
-                          {day.isToday ? '📍 Today' : day.label}
-                        </div>
-                        <div className="mono text-body-secondary" style={{ fontSize: '0.72rem' }}>
-                          {day.date}
+          {activeList.map((day) => {
+            const isSelected = selectedDayObj?.date === day.date;
+            return (
+              <div key={day.date} className="col-12 col-sm-6 col-xl-4">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayDate(day.date)}
+                  className="card h-100 w-100 text-start p-0 bg-white"
+                  style={{
+                    borderTop: `4px solid ${day.color}`,
+                    outline: isSelected ? '2px solid #0369a1' : 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div className="card-body p-3">
+                    <div className="d-flex justify-content-between align-items-center gap-1">
+                      <div className="d-flex align-items-center gap-2">
+                        <span className="icon-tile bg-muted-warm">
+                          <WeatherSymbol icon={day.weatherIcon} size={18} />
+                        </span>
+                        <div>
+                          <div className="fw-bold small">
+                            {day.isToday ? '📍 Today' : day.label}
+                          </div>
+                          <div
+                            className="mono text-body-secondary"
+                            style={{ fontSize: '0.72rem' }}
+                          >
+                            {day.date}
+                          </div>
                         </div>
                       </div>
+
+                      {day.band ? (
+                        <span
+                          className="badge rounded-pill mono"
+                          style={{
+                            backgroundColor: `${day.color}20`,
+                            color: day.color,
+                            border: `1px solid ${day.color}55`,
+                          }}
+                        >
+                          {day.band} · {day.avgPm25} µg
+                        </span>
+                      ) : (
+                        <span className="badge rounded-pill text-bg-light border">
+                          Weather Only
+                        </span>
+                      )}
                     </div>
 
-                    {day.band ? (
-                      <span
-                        className="badge rounded-pill mono"
-                        style={{
-                          backgroundColor: `${day.color}20`,
-                          color: day.color,
-                          border: `1px solid ${day.color}55`,
-                        }}
-                      >
-                        {day.band} · {day.avgPm25} µg
+                    <div className="d-flex flex-wrap gap-3 mt-3 small mono">
+                      <span>
+                        <Thermometer size={13} className="text-terracotta" />{' '}
+                        <strong>{day.tempMaxC}°</strong> / {day.tempMinC}°C
                       </span>
-                    ) : (
-                      <span className="badge rounded-pill text-bg-light border">
-                        Weather Only
+                      <span>
+                        <Wind size={13} className="text-teal" /> {day.windMaxKmh}{' '}
+                        km/h
                       </span>
-                    )}
-                  </div>
+                      {day.rainMm > 0 && (
+                        <span className="text-sky fw-semibold">
+                          <CloudRain size={13} /> {day.rainMm} mm
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="d-flex flex-wrap gap-3 mt-3 small mono">
-                    <span>
-                      <Thermometer size={13} className="text-terracotta" />{' '}
-                      <strong>{day.tempMaxC}°</strong> / {day.tempMinC}°C
-                    </span>
-                    <span>
-                      <Wind size={13} className="text-teal" /> {day.windMaxKmh} km/h
-                    </span>
-                    {day.rainMm > 0 && (
-                      <span className="text-sky fw-semibold">
-                        <CloudRain size={13} /> {day.rainMm} mm
-                      </span>
-                    )}
+                    <p className="mb-0 mt-2 small text-body-secondary">
+                      {day.summary}
+                      {day.isPredictedPm25 && (
+                        <span className="badge bg-sky-soft text-sky ms-2">
+                          🔮 Wind/Rain Model
+                        </span>
+                      )}
+                    </p>
                   </div>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
-                  <p className="mb-0 mt-2 small text-body-secondary">
-                    {day.summary}
-                  </p>
+      {/* Selected Day 24-Hour Drilldown Table */}
+      {selectedDayObj && selectedDayHours.length > 0 && (
+        <div className="card">
+          <div className="card-body p-3 p-md-4">
+            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <div className="d-flex align-items-center gap-2">
+                <span className="icon-tile bg-sky-soft text-sky">
+                  <Clock size={18} />
+                </span>
+                <div>
+                  <div className="form-label-caps text-sky mb-0">
+                    Every Hour Breakdown
+                  </div>
+                  <h3 className="h4 mb-0">
+                    All {selectedDayHours.length} Hours for{' '}
+                    {selectedDayObj.isToday ? 'Today' : selectedDayObj.label} (
+                    {selectedDayObj.date})
+                  </h3>
                 </div>
               </div>
+              {selectedDayObj.isPredictedPm25 && (
+                <span className="badge rounded-pill bg-sky-soft text-sky">
+                  🔮 Days 6–7 PM₂.₅ predicted from Open-Meteo wind, PBL &amp; rain
+                </span>
+              )}
             </div>
-          ))}
+
+            <div className="table-responsive" style={{ maxHeight: 360 }}>
+              <table className="table table-sm table-hover align-middle mb-0 small">
+                <thead className="table-light sticky-top">
+                  <tr>
+                    <th>Time</th>
+                    <th>Temp</th>
+                    <th>Humidity</th>
+                    <th>Wind</th>
+                    <th>Air Lid (PBL)</th>
+                    <th>PM₂.₅</th>
+                    <th>AQI</th>
+                    <th>Air Level</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedDayHours.map((h) => {
+                    const cat = classifyPm25(h.pm25);
+                    return (
+                      <tr key={h.time}>
+                        <td className="mono fw-semibold">
+                          {formatHourShort(h.time)}
+                        </td>
+                        <td className="mono">{h.temperatureC}°C</td>
+                        <td className="mono">{h.humidityPct}%</td>
+                        <td className="mono">{h.windSpeedKmh} km/h</td>
+                        <td className="mono">{h.boundaryLayerM} m</td>
+                        <td className="mono fw-bold" style={{ color: cat.color }}>
+                          {h.pm25} µg/m³
+                        </td>
+                        <td className="mono">{h.usAqi}</td>
+                        <td>
+                          <span
+                            className="badge rounded-pill"
+                            style={{
+                              backgroundColor: cat.bgTint,
+                              color: cat.color,
+                              fontSize: '0.68rem',
+                            }}
+                          >
+                            {cat.band}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>
   );
 };
-

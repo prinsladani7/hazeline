@@ -20,6 +20,10 @@ import {
   INDIA_WATCHLIST_CITIES,
   isWithinIndiaBounds,
 } from './indiaCities.js';
+import {
+  getStoredCityHistory,
+  persistCityTelemetry,
+} from './supabaseStore.js';
 
 export const WINTER_SMOG_PRESETS: LocationTarget[] = INDIA_WATCHLIST_CITIES;
 
@@ -481,6 +485,12 @@ export async function fetchAirQualitySnapshot(
     };
 
     snapshotCache.set(key, snapshot);
+    void persistCityTelemetry({
+      location: snapshot.location,
+      dailyDays: [],
+      hourlyPoints: merged,
+      source: 'open-meteo',
+    });
     return snapshot;
   } catch {
     return buildFallbackSnapshot(location);
@@ -494,6 +504,14 @@ interface DailyForecastApiResult {
     temperature_2m_min?: Array<number | null>;
     precipitation_sum?: Array<number | null>;
     wind_speed_10m_max?: Array<number | null>;
+  };
+  hourly?: {
+    time: string[];
+    temperature_2m?: Array<number | null>;
+    relative_humidity_2m?: Array<number | null>;
+    wind_speed_10m?: Array<number | null>;
+    boundary_layer_height?: Array<number | null>;
+    precipitation?: Array<number | null>;
   };
 }
 
@@ -544,6 +562,7 @@ function buildTimelineSummary(
   location: LocationTarget,
   source: 'open-meteo' | 'fallback',
   allDays: DailyWeatherPoint[],
+  hourlyByDate?: Record<string, HourlyPoint[]>,
 ): WeatherTimeline {
   const pastDays = allDays.filter((d) => !d.isFuture && !d.isToday);
   const past30Days = pastDays.slice(-30);
@@ -606,6 +625,7 @@ function buildTimelineSummary(
     past7Days,
     past30Days,
     next7Days,
+    hourlyByDate,
     monthStats: {
       avgTempC,
       minTempC,
@@ -630,6 +650,7 @@ function buildFallbackTimeline(location: LocationTarget): WeatherTimeline {
   const isNorthIndia = location.latitude >= 23.5;
   const basePm = isNorthIndia ? 115 : 46;
   const allDays: DailyWeatherPoint[] = [];
+  const hourlyByDate: Record<string, HourlyPoint[]> = {};
 
   for (let offset = -30; offset <= 6; offset++) {
     const d = new Date(now.getTime() + offset * 86_400_000);
@@ -645,11 +666,38 @@ function buildFallbackTimeline(location: LocationTarget): WeatherTimeline {
     const tempMax = Math.round((isNorthIndia ? 23 : 30) + wave * 2.5);
     const tempMin = Math.round((isNorthIndia ? 10 : 19) + wave * 2.0);
 
+    const dayHours: HourlyPoint[] = Array.from({ length: 24 }, (_, hr) => {
+      const hh = String(hr).padStart(2, '0');
+      const diurnal = hr >= 12 && hr <= 16 ? 0.65 : hr >= 18 || hr <= 9 ? 1.2 : 0.95;
+      const pm = Math.round(avgPm * diurnal * 10) / 10;
+      const hrPbl = hr >= 12 && hr <= 16 ? 700 : 170;
+      const hrWind = hr >= 12 && hr <= 16 ? wind + 3 : Math.max(3, wind - 3);
+      return {
+        time: `${date}T${hh}:00`,
+        pm25: pm,
+        pm10: Math.round(pm * 1.45 * 10) / 10,
+        no2: Math.round((hr >= 18 || hr <= 9 ? 48 : 24) * 10) / 10,
+        o3: hr >= 12 && hr <= 16 ? 42 : 18,
+        co: hr >= 18 ? 980 : 540,
+        usAqi: classifyPm25(pm).aqi,
+        europeanAqi: Math.min(100, Math.round(pm * 0.7)),
+        temperatureC:
+          Math.round((tempMin + (tempMax - tempMin) * Math.max(0, Math.sin(((hr - 6) / 24) * Math.PI))) * 10) /
+          10,
+        humidityPct: hr >= 12 && hr <= 16 ? 48 : 74,
+        windSpeedKmh: Math.round(hrWind * 10) / 10,
+        boundaryLayerM: hrPbl,
+        inversionRisk: classifyInversionRisk(hrPbl, hrWind),
+      };
+    });
+    hourlyByDate[date] = dayHours;
+
     allDays.push({
       date,
       label: formatDayLabel(date, todayIso),
       isToday: offset === 0,
       isFuture: offset > 0,
+      isPredictedPm25: offset >= 5,
       tempMaxC: tempMax,
       tempMinC: tempMin,
       rainMm: rain,
@@ -664,7 +712,7 @@ function buildFallbackTimeline(location: LocationTarget): WeatherTimeline {
     });
   }
 
-  return buildTimelineSummary(location, 'fallback', allDays);
+  return buildTimelineSummary(location, 'fallback', allDays, hourlyByDate);
 }
 
 export async function fetchWeatherTimeline(
@@ -681,6 +729,10 @@ export async function fetchWeatherTimeline(
     'daily',
     'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max',
   );
+  wxUrl.searchParams.set(
+    'hourly',
+    'temperature_2m,relative_humidity_2m,wind_speed_10m,boundary_layer_height,precipitation',
+  );
   wxUrl.searchParams.set('past_days', '31');
   wxUrl.searchParams.set('forecast_days', '7');
   wxUrl.searchParams.set('timezone', 'Asia/Kolkata');
@@ -688,15 +740,18 @@ export async function fetchWeatherTimeline(
   const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
   aqUrl.searchParams.set('latitude', String(location.latitude));
   aqUrl.searchParams.set('longitude', String(location.longitude));
-  aqUrl.searchParams.set('hourly', 'pm2_5,us_aqi');
+  aqUrl.searchParams.set(
+    'hourly',
+    'pm2_5,pm10,nitrogen_dioxide,ozone,carbon_monoxide,us_aqi,european_aqi',
+  );
   aqUrl.searchParams.set('past_days', '31');
   aqUrl.searchParams.set('forecast_days', '7');
   aqUrl.searchParams.set('timezone', 'Asia/Kolkata');
 
   try {
     const [wxRes, aqRes] = await Promise.all([
-      fetch(wxUrl.toString(), { signal: AbortSignal.timeout(7000) }),
-      fetch(aqUrl.toString(), { signal: AbortSignal.timeout(7000) }),
+      fetch(wxUrl.toString(), { signal: AbortSignal.timeout(9000) }),
+      fetch(aqUrl.toString(), { signal: AbortSignal.timeout(9000) }),
     ]);
 
     if (!wxRes.ok || !aqRes.ok) {
@@ -713,17 +768,103 @@ export async function fetchWeatherTimeline(
       throw new Error('Missing daily forecast arrays');
     }
 
-    // Aggregate hourly PM2.5 into daily avg/peak per YYYY-MM-DD
-    const pmByDay = new Map<string, number[]>();
+    // Build weather lookup per timestamp across all 38 days
+    const wxHourlyByTime = new Map<
+      string,
+      { temp: number; humidity: number; wind: number; pbl: number; rain: number }
+    >();
+    const wxHourlyTimes = wxJson.hourly?.time ?? [];
+    wxHourlyTimes.forEach((time, idx) => {
+      wxHourlyByTime.set(time, {
+        temp: wxJson.hourly?.temperature_2m?.[idx] ?? 20,
+        humidity: wxJson.hourly?.relative_humidity_2m?.[idx] ?? 60,
+        wind: wxJson.hourly?.wind_speed_10m?.[idx] ?? 8,
+        pbl: wxJson.hourly?.boundary_layer_height?.[idx] ?? 350,
+        rain: wxJson.hourly?.precipitation?.[idx] ?? 0,
+      });
+    });
+
+    // Calculate recent 5-day baseline PM2.5 so future hours 121-168 (days 6-7) get meteorology-predicted PM2.5
     const aqTimes = aqJson.hourly?.time ?? [];
     const aqPm = aqJson.hourly?.pm2_5 ?? [];
-    aqTimes.forEach((iso, idx) => {
-      const val = aqPm[idx];
-      if (typeof val !== 'number' || !Number.isFinite(val)) return;
-      const dayKey = iso.slice(0, 10);
-      const bucket = pmByDay.get(dayKey);
-      if (bucket) bucket.push(val);
-      else pmByDay.set(dayKey, [val]);
+    const nonNullRecent = aqPm
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .slice(-120);
+    const recentBaselinePm =
+      nonNullRecent.length > 0
+        ? nonNullRecent.reduce((a, b) => a + b, 0) / nonNullRecent.length
+        : 55;
+
+    const hourlyByDate: Record<string, HourlyPoint[]> = {};
+    const allHourlyPoints: HourlyPoint[] = [];
+    const predictedDayTracker = new Map<string, { total: number; predicted: number }>();
+
+    const timeSeries = aqTimes.length > 0 ? aqTimes : wxHourlyTimes;
+    timeSeries.forEach((iso, idx) => {
+      const dateKey = iso.slice(0, 10);
+      const wx = wxHourlyByTime.get(iso) ?? {
+        temp: 20,
+        humidity: 60,
+        wind: 8,
+        pbl: 350,
+        rain: 0,
+      };
+      const rawPm = aqPm[idx];
+      let pm25: number;
+      let isEstimatedHour = false;
+
+      if (typeof rawPm === 'number' && Number.isFinite(rawPm)) {
+        pm25 = Math.round(rawPm * 10) / 10;
+      } else {
+        // Meteorology-driven dispersion estimate for days 6-7 beyond 120h AQ horizon
+        isEstimatedHour = true;
+        const windFactor = Math.max(0.45, Math.min(1.35, 9 / Math.max(3, wx.wind)));
+        const pblFactor = Math.max(0.5, Math.min(1.3, 350 / Math.max(120, wx.pbl)));
+        const rainFactor = wx.rain >= 0.3 ? 0.6 : 1.0;
+        pm25 =
+          Math.round(
+            Math.max(8, recentBaselinePm * windFactor * pblFactor * rainFactor) *
+              10,
+          ) / 10;
+      }
+
+      const tracker = predictedDayTracker.get(dateKey) ?? { total: 0, predicted: 0 };
+      tracker.total += 1;
+      if (isEstimatedHour) tracker.predicted += 1;
+      predictedDayTracker.set(dateKey, tracker);
+
+      const rawPm10 = aqJson.hourly?.pm10?.[idx];
+      const pm10 =
+        typeof rawPm10 === 'number' && Number.isFinite(rawPm10)
+          ? Math.round(rawPm10 * 10) / 10
+          : Math.round(pm25 * 1.45 * 10) / 10;
+
+      const cat = classifyPm25(pm25);
+      const rawAqi = aqJson.hourly?.us_aqi?.[idx];
+      const usAqi =
+        typeof rawAqi === 'number' && Number.isFinite(rawAqi)
+          ? Math.round(rawAqi)
+          : cat.aqi;
+
+      const point: HourlyPoint = {
+        time: iso,
+        pm25,
+        pm10,
+        no2: Math.round((aqJson.hourly?.nitrogen_dioxide?.[idx] ?? 26) * 10) / 10,
+        o3: Math.round((aqJson.hourly?.ozone?.[idx] ?? 34) * 10) / 10,
+        co: Math.round(aqJson.hourly?.carbon_monoxide?.[idx] ?? 480),
+        usAqi,
+        europeanAqi: Math.round(aqJson.hourly?.european_aqi?.[idx] ?? 35),
+        temperatureC: Math.round(wx.temp * 10) / 10,
+        humidityPct: Math.round(wx.humidity),
+        windSpeedKmh: Math.round(wx.wind * 10) / 10,
+        boundaryLayerM: Math.round(wx.pbl),
+        inversionRisk: classifyInversionRisk(wx.pbl, wx.wind),
+      };
+
+      allHourlyPoints.push(point);
+      if (!hourlyByDate[dateKey]) hourlyByDate[dateKey] = [];
+      hourlyByDate[dateKey]!.push(point);
     });
 
     const todayIso = new Intl.DateTimeFormat('sv-SE', {
@@ -731,7 +872,8 @@ export async function fetchWeatherTimeline(
     }).format(new Date());
 
     const allDays: DailyWeatherPoint[] = daily.time.map((date, idx) => {
-      const pmList = pmByDay.get(date) ?? [];
+      const dayHours = hourlyByDate[date] ?? [];
+      const pmList = dayHours.map((h) => h.pm25);
       const avgPm25 =
         pmList.length > 0
           ? Math.round(
@@ -742,17 +884,25 @@ export async function fetchWeatherTimeline(
         pmList.length > 0 ? Math.round(Math.max(...pmList) * 10) / 10 : null;
       const cat = avgPm25 !== null ? classifyPm25(avgPm25) : null;
 
-      const tempMaxC = Math.round((daily.temperature_2m_max?.[idx] ?? 24) * 10) / 10;
-      const tempMinC = Math.round((daily.temperature_2m_min?.[idx] ?? 12) * 10) / 10;
+      const tempMaxC =
+        Math.round((daily.temperature_2m_max?.[idx] ?? 24) * 10) / 10;
+      const tempMinC =
+        Math.round((daily.temperature_2m_min?.[idx] ?? 12) * 10) / 10;
       const rainMm = Math.round((daily.precipitation_sum?.[idx] ?? 0) * 10) / 10;
       const windMaxKmh =
         Math.round((daily.wind_speed_10m_max?.[idx] ?? 8) * 10) / 10;
+
+      const tracker = predictedDayTracker.get(date);
+      const isPredictedPm25 = Boolean(
+        tracker && tracker.total > 0 && tracker.predicted > tracker.total / 2,
+      );
 
       return {
         date,
         label: formatDayLabel(date, todayIso),
         isToday: date === todayIso,
         isFuture: date > todayIso,
+        isPredictedPm25,
         tempMaxC,
         tempMinC,
         rainMm,
@@ -767,10 +917,35 @@ export async function fetchWeatherTimeline(
       };
     });
 
-    const timeline = buildTimelineSummary(location, 'open-meteo', allDays);
+    const timeline = buildTimelineSummary(
+      location,
+      'open-meteo',
+      allDays,
+      hourlyByDate,
+    );
     timelineCache.set(key, timeline);
+    void persistCityTelemetry({
+      location,
+      dailyDays: allDays,
+      hourlyPoints: allHourlyPoints,
+      source: 'open-meteo',
+    });
     return timeline;
   } catch {
+    const stored = await getStoredCityHistory(location);
+    if (stored.daily.length >= 7) {
+      const grouped: Record<string, HourlyPoint[]> = {};
+      for (const h of stored.hourly) {
+        const dKey = h.time.slice(0, 10);
+        if (!grouped[dKey]) grouped[dKey] = [];
+        grouped[dKey]!.push(h);
+      }
+      const enrichedDaily = stored.daily.map((d) => ({
+        ...d,
+        color: d.avgPm25 !== null ? classifyPm25(d.avgPm25).color : d.color,
+      }));
+      return buildTimelineSummary(location, 'fallback', enrichedDaily, grouped);
+    }
     return buildFallbackTimeline(location);
   }
 }

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import type { HourlyExposurePoint, HourlyPoint, VentilationWindow } from '@shared/types';
+import { classifyPm25 } from '@shared/aqi';
 
 interface InversionChartProps {
   hourly: HourlyPoint[];
@@ -32,6 +34,7 @@ export const InversionChart: React.FC<InversionChartProps> = ({
 }) => {
   const data = hourly.slice(0, 24);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
+  const [showAllHours, setShowAllHours] = useState<boolean>(true);
 
   if (data.length === 0) return null;
 
@@ -289,6 +292,85 @@ export const InversionChart: React.FC<InversionChartProps> = ({
               );
             })}
           </svg>
+        </div>
+
+        {/* Full 24-Hour Hour-by-Hour Breakdown Table */}
+        <div className="mt-3 pt-3 border-top">
+          <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div className="d-flex align-items-center gap-2 fw-bold small">
+              <Clock size={15} className="text-sky" />
+              Every Hour Data (Next 24 Hours)
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm rounded-pill py-1 px-3 d-inline-flex align-items-center gap-1"
+              onClick={() => setShowAllHours((v) => !v)}
+            >
+              {showAllHours ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {showAllHours ? 'Hide Hourly Table' : 'Show All 24 Hours'}
+            </button>
+          </div>
+
+          {showAllHours && (
+            <div className="table-responsive" style={{ maxHeight: 340 }}>
+              <table className="table table-sm table-hover align-middle mb-0 small">
+                <thead className="table-light sticky-top">
+                  <tr>
+                    <th>Hour</th>
+                    <th>Street PM₂.₅</th>
+                    <th>Your Home</th>
+                    <th>Temp</th>
+                    <th>Humidity</th>
+                    <th>Wind</th>
+                    <th>Air Lid</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.map((h, i) => {
+                    const cat = classifyPm25(h.pm25);
+                    const indoorVal =
+                      exposureCurve[i]?.mitigatedIndoorPm25 ?? h.pm25;
+                    const isRowSelected = i === activeIdx;
+                    return (
+                      <tr
+                        key={h.time}
+                        onClick={() => setSelectedIdx(i)}
+                        style={{
+                          cursor: 'pointer',
+                          backgroundColor: isRowSelected
+                            ? 'var(--accent-sky-soft)'
+                            : undefined,
+                        }}
+                      >
+                        <td className="mono fw-semibold">{fullHourLabel(h.time)}</td>
+                        <td className="mono fw-bold" style={{ color: cat.color }}>
+                          {h.pm25} µg
+                        </td>
+                        <td className="mono fw-bold text-pine">{indoorVal} µg</td>
+                        <td className="mono">{h.temperatureC}°C</td>
+                        <td className="mono">{h.humidityPct}%</td>
+                        <td className="mono">{h.windSpeedKmh} km/h</td>
+                        <td className="mono">{h.boundaryLayerM} m</td>
+                        <td>
+                          <span
+                            className="badge rounded-pill"
+                            style={{
+                              backgroundColor: cat.bgTint,
+                              color: cat.color,
+                              fontSize: '0.68rem',
+                            }}
+                          >
+                            {cat.band}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>

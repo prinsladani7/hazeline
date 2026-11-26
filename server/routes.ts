@@ -15,6 +15,10 @@ import {
   searchLocations,
   WINTER_SMOG_PRESETS,
 } from './openMeteo.js';
+import {
+  getDatabaseStatus,
+  getStoredCityHistory,
+} from './supabaseStore.js';
 
 const locationSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -135,18 +139,50 @@ function parseCoords(
 export function createApiRouter(): Router {
   const router = Router();
 
-  router.get('/health', (_req, res) => {
-    res.json({
-      status: 'ok',
-      service: 'hazeline-api',
-      timestamp: new Date().toISOString(),
-      genai: {
-        serverKeyConfigured: Boolean(serverConfig.geminiApiKey),
-        model: serverConfig.geminiModel,
-        supportsSessionKeyHeader: true,
-      },
-    });
-  });
+  router.get(
+    '/health',
+    asyncHandler(async (_req, res) => {
+      const database = await getDatabaseStatus();
+      res.json({
+        status: 'ok',
+        service: 'hazeline-api',
+        timestamp: new Date().toISOString(),
+        genai: {
+          serverKeyConfigured: Boolean(serverConfig.geminiApiKey),
+          model: serverConfig.geminiModel,
+          supportsSessionKeyHeader: true,
+        },
+        database,
+      });
+    }),
+  );
+
+  router.get(
+    '/database/status',
+    asyncHandler(async (_req, res) => {
+      const status = await getDatabaseStatus();
+      res.json(status);
+    }),
+  );
+
+  router.get(
+    '/database/history',
+    asyncHandler(async (req, res) => {
+      const coords = parseCoords(req, res);
+      if (!coords) return;
+      const name =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? req.query.name.trim().slice(0, 120)
+          : `City (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
+      const history = await getStoredCityHistory({
+        name,
+        country: 'India',
+        latitude: coords.lat,
+        longitude: coords.lon,
+      });
+      res.json(history);
+    }),
+  );
 
   router.get('/locations/presets', (_req, res) => {
     res.json({ locations: WINTER_SMOG_PRESETS });

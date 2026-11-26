@@ -252,6 +252,7 @@ export interface DailyWeatherPoint {
   label: string;
   isToday: boolean;
   isFuture: boolean;
+  isPredictedPm25?: boolean;
   tempMaxC: number;
   tempMinC: number;
   rainMm: number;
@@ -272,6 +273,7 @@ export interface WeatherTimeline {
   past7Days: DailyWeatherPoint[];
   past30Days: DailyWeatherPoint[];
   next7Days: DailyWeatherPoint[];
+  hourlyByDate?: Record<string, HourlyPoint[]>;
   monthStats: {
     avgTempC: number;
     minTempC: number;
@@ -287,6 +289,16 @@ export interface WeatherTimeline {
     worstDayLabel: string;
     washoutExpected: boolean;
   };
+}
+
+export interface DatabaseStatus {
+  provider: 'supabase' | 'local-file';
+  supabaseConfigured: boolean;
+  storedDailyRows: number;
+  storedHourlyRows: number;
+  storedCities: string[];
+  lastSyncedAt: string | null;
+  lastError?: string;
 }
 
 export interface ReverseLocationResult {

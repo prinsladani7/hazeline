@@ -11,5 +11,10 @@ export const serverConfig = {
     60,
     Number(process.env.AIR_QUALITY_CACHE_TTL ?? 600),
   ),
+  supabaseUrl: process.env.SUPABASE_URL?.trim() || '',
+  supabaseKey:
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    '',
 };
 

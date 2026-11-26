@@ -2,6 +2,7 @@ import type {
   AirQualitySnapshot,
   AssistantChatResponse,
   ChatTurn,
+  DatabaseStatus,
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
@@ -18,6 +19,7 @@ export interface HealthResponse {
     model: string;
     supportsSessionKeyHeader: boolean;
   };
+  database?: DatabaseStatus;
 }
 
 function buildHeaders(sessionGeminiKey?: string): HeadersInit {
@@ -73,6 +75,14 @@ export async function fetchHealth(): Promise<HealthResponse> {
     '/api/health',
     undefined,
     'Health check failed',
+  );
+}
+
+export async function fetchDatabaseStatusApi(): Promise<DatabaseStatus> {
+  return requestJson<DatabaseStatus>(
+    '/api/database/status',
+    undefined,
+    'Failed to check database status',
   );
 }
 

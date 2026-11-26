@@ -41,7 +41,8 @@ npm install
 
 # 2. Configure optional environment variables
 cp .env.example .env
-# Add GEMINI_API_KEY=... in .env (optional; deterministic grounded synthesis works without it)
+# Optional: Add GEMINI_API_KEY=... for Gemini 2.5 Flash synthesis
+# Optional: Add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (after running supabase/migrations/001_hazeline_telemetry.sql)
 
 # 3. Run development servers (Express API on :3000 + Vite HMR on :5173)
 npm run dev

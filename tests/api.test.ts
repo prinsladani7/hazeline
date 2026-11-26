@@ -45,7 +45,7 @@ describe('HazeLine Express API endpoints', () => {
     expect(typeof ipRes.body.note).toBe('string');
   });
 
-  it('GET /api/timeline returns past 7 days, past 30 days, and next 7 days forecast', async () => {
+  it('GET /api/timeline returns past 7 days, past 30 days, next 7 days with predicted PM2.5, and hourlyByDate', async () => {
     const res = await request(app).get(
       '/api/timeline?lat=28.6139&lon=77.209&name=New%20Delhi',
     );
@@ -53,7 +53,29 @@ describe('HazeLine Express API endpoints', () => {
     expect(res.body.past7Days.length).toBe(7);
     expect(res.body.past30Days.length).toBeGreaterThanOrEqual(28);
     expect(res.body.next7Days.length).toBe(7);
+    expect(
+      res.body.next7Days.every(
+        (d: { avgPm25: number | null; usAqi: number | null }) =>
+          typeof d.avgPm25 === 'number' && typeof d.usAqi === 'number',
+      ),
+    ).toBe(true);
+    expect(res.body.hourlyByDate).toBeDefined();
+    const firstDate = res.body.next7Days[0].date;
+    expect(res.body.hourlyByDate[firstDate].length).toBeGreaterThanOrEqual(24);
     expect(res.body.nextWeekOutlook.headline).toBeTruthy();
+
+    // Verify daily & hourly records were persisted in DB store
+    const dbStatus = await request(app).get('/api/database/status');
+    expect(dbStatus.status).toBe(200);
+    expect(dbStatus.body.storedDailyRows).toBeGreaterThanOrEqual(30);
+    expect(dbStatus.body.storedHourlyRows).toBeGreaterThanOrEqual(700);
+
+    const dbHist = await request(app).get(
+      '/api/database/history?lat=28.6139&lon=77.209&name=New%20Delhi',
+    );
+    expect(dbHist.status).toBe(200);
+    expect(dbHist.body.daily.length).toBeGreaterThanOrEqual(30);
+    expect(dbHist.body.hourly.length).toBeGreaterThanOrEqual(700);
   });
 
   it('GET /api/air-quality validates coordinates and returns snapshot', async () => {
