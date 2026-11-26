@@ -30,27 +30,69 @@ function buildHeaders(sessionGeminiKey?: string): HeadersInit {
   return headers;
 }
 
+async function requestJson<T>(
+  url: string,
+  init: RequestInit | undefined,
+  fallbackErrorMessage: string,
+): Promise<T> {
+  let res: Response;
+  try {
+    const timeoutSignal =
+      typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+        ? AbortSignal.timeout(12000)
+        : undefined;
+    res = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? timeoutSignal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw new Error('Network error: unable to reach the HazeLine server.');
+  }
+
+  if (!res.ok) {
+    let serverMessage = fallbackErrorMessage;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (typeof body.error === 'string' && body.error.trim()) {
+        serverMessage = body.error;
+      }
+    } catch {
+      // Non-JSON error response; keep fallbackErrorMessage
+    }
+    throw new Error(serverMessage);
+  }
+
+  return res.json() as Promise<T>;
+}
+
 export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch('/api/health');
-  if (!res.ok) throw new Error('Health check failed');
-  return res.json() as Promise<HealthResponse>;
+  return requestJson<HealthResponse>(
+    '/api/health',
+    undefined,
+    'Health check failed',
+  );
 }
 
 export async function fetchLocationPresets(): Promise<LocationTarget[]> {
-  const res = await fetch('/api/locations/presets');
-  if (!res.ok) throw new Error('Failed to load city presets');
-  const data = (await res.json()) as { locations: LocationTarget[] };
+  const data = await requestJson<{ locations: LocationTarget[] }>(
+    '/api/locations/presets',
+    undefined,
+    'Failed to load Indian city presets',
+  );
   return data.locations;
 }
 
 export async function searchLocationsApi(
   query: string,
 ): Promise<LocationTarget[]> {
-  const res = await fetch(
+  const data = await requestJson<{ locations: LocationTarget[] }>(
     `/api/locations/search?q=${encodeURIComponent(query)}`,
+    undefined,
+    'City search failed',
   );
-  if (!res.ok) throw new Error('Location search failed');
-  const data = (await res.json()) as { locations: LocationTarget[] };
   return data.locations;
 }
 
@@ -58,15 +100,16 @@ export async function reverseLocateApi(
   lat: number,
   lon: number,
 ): Promise<ReverseLocationResult> {
-  const res = await fetch(
+  return requestJson<ReverseLocationResult>(
     `/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+    undefined,
+    'Reverse location lookup failed',
   );
-  if (!res.ok) throw new Error('Reverse location failed');
-  return res.json() as Promise<ReverseLocationResult>;
 }
 
 export async function fetchTimelineApi(
   loc: LocationTarget,
+  signal?: AbortSignal,
 ): Promise<WeatherTimeline> {
   const params = new URLSearchParams({
     lat: String(loc.latitude),
@@ -74,13 +117,16 @@ export async function fetchTimelineApi(
     name: loc.name,
   });
   if (loc.admin1) params.set('admin1', loc.admin1);
-  const res = await fetch(`/api/timeline?${params.toString()}`);
-  if (!res.ok) throw new Error('Failed to load past & next week timeline');
-  return res.json() as Promise<WeatherTimeline>;
+  return requestJson<WeatherTimeline>(
+    `/api/timeline?${params.toString()}`,
+    signal ? { signal } : undefined,
+    'Failed to load past & next week timeline',
+  );
 }
 
 export async function fetchAirQualityApi(
   loc: LocationTarget,
+  signal?: AbortSignal,
 ): Promise<AirQualitySnapshot> {
   const params = new URLSearchParams({
     lat: String(loc.latitude),
@@ -89,9 +135,11 @@ export async function fetchAirQualityApi(
     country: loc.country,
   });
   if (loc.admin1) params.set('admin1', loc.admin1);
-  const res = await fetch(`/api/air-quality?${params.toString()}`);
-  if (!res.ok) throw new Error('Failed to load air quality snapshot');
-  return res.json() as Promise<AirQualitySnapshot>;
+  return requestJson<AirQualitySnapshot>(
+    `/api/air-quality?${params.toString()}`,
+    signal ? { signal } : undefined,
+    'Failed to load air quality snapshot',
+  );
 }
 
 export async function fetchPlanApi(params: {
@@ -100,19 +148,19 @@ export async function fetchPlanApi(params: {
   adoptedActionIds: string[];
   sessionGeminiKey?: string;
 }): Promise<PlanResponse> {
-  const res = await fetch('/api/plan', {
-    method: 'POST',
-    headers: buildHeaders(params.sessionGeminiKey),
-    body: JSON.stringify({
-      location: params.location,
-      profile: params.profile,
-      adoptedActionIds: params.adoptedActionIds,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error('Failed to generate household air plan');
-  }
-  return res.json() as Promise<PlanResponse>;
+  return requestJson<PlanResponse>(
+    '/api/plan',
+    {
+      method: 'POST',
+      headers: buildHeaders(params.sessionGeminiKey),
+      body: JSON.stringify({
+        location: params.location,
+        profile: params.profile,
+        adoptedActionIds: params.adoptedActionIds,
+      }),
+    },
+    'Failed to generate household air plan',
+  );
 }
 
 export async function sendAssistantChatApi(params: {
@@ -123,20 +171,19 @@ export async function sendAssistantChatApi(params: {
   history: ChatTurn[];
   sessionGeminiKey?: string;
 }): Promise<AssistantChatResponse> {
-  const res = await fetch('/api/assistant/chat', {
-    method: 'POST',
-    headers: buildHeaders(params.sessionGeminiKey),
-    body: JSON.stringify({
-      question: params.question,
-      location: params.location,
-      profile: params.profile,
-      adoptedActionIds: params.adoptedActionIds,
-      history: params.history,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error('Assistant query failed');
-  }
-  return res.json() as Promise<AssistantChatResponse>;
+  return requestJson<AssistantChatResponse>(
+    '/api/assistant/chat',
+    {
+      method: 'POST',
+      headers: buildHeaders(params.sessionGeminiKey),
+      body: JSON.stringify({
+        question: params.question,
+        location: params.location,
+        profile: params.profile,
+        adoptedActionIds: params.adoptedActionIds,
+        history: params.history,
+      }),
+    },
+    'Assistant query failed',
+  );
 }
-

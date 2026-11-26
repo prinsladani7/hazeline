@@ -93,10 +93,10 @@ describe('HazeLine Express API endpoints', () => {
       .send({
         question: 'When should we open windows today?',
         location: {
-          name: 'Milan',
-          country: 'Italy',
-          latitude: 45.4642,
-          longitude: 9.19,
+          name: 'Mumbai',
+          country: 'India',
+          latitude: 19.076,
+          longitude: 72.8777,
         },
         profile: DEFAULT_HOUSEHOLD_PROFILE,
         adoptedActionIds: [],
@@ -107,6 +107,55 @@ describe('HazeLine Express API endpoints', () => {
     expect(typeof res.body.answer).toBe('string');
     expect(Array.isArray(res.body.keyTakeaways)).toBe(true);
     expect(typeof res.body.quantifiedImpact).toBe('string');
+  });
+
+  it('returns structured 400/404 JSON for invalid payloads, coordinates, malformed JSON, and unknown API routes', async () => {
+    const badReverse = await request(app).get('/api/locations/reverse?lat=abc&lon=77');
+    expect(badReverse.status).toBe(400);
+    expect(badReverse.body.error).toBeTruthy();
+
+    const emptyReverse = await request(app).get('/api/locations/reverse?lat=&lon=77');
+    expect(emptyReverse.status).toBe(400);
+
+    const badTimeline = await request(app).get('/api/timeline?lat=120&lon=77');
+    expect(badTimeline.status).toBe(400);
+
+    const badPlan = await request(app).post('/api/plan').send({ bad: true });
+    expect(badPlan.status).toBe(400);
+    expect(badPlan.body.error).toBe('Invalid plan request payload');
+
+    const shortChat = await request(app).post('/api/assistant/chat').send({
+      question: '?',
+      location: { name: 'New Delhi', country: 'India', latitude: 28.61, longitude: 77.21 },
+      profile: DEFAULT_HOUSEHOLD_PROFILE,
+    });
+    expect(shortChat.status).toBe(400);
+
+    const malformedJson = await request(app)
+      .post('/api/plan')
+      .set('Content-Type', 'application/json')
+      .send('{"broken":');
+    expect(malformedJson.status).toBe(400);
+    expect(malformedJson.body.error).toContain('Malformed JSON');
+
+    const unknownApi = await request(app).get('/api/nonexistent-endpoint');
+    expect(unknownApi.status).toBe(404);
+    expect(unknownApi.body.error).toBe('API endpoint not found.');
+  });
+
+  it('falls back gracefully with fallbackReason when an invalid Gemini key header is supplied', async () => {
+    const res = await request(app)
+      .post('/api/plan')
+      .set('x-gemini-api-key', 'invalid-test-key-000')
+      .send({
+        location: { name: 'New Delhi', country: 'India', latitude: 28.61, longitude: 77.21 },
+        profile: DEFAULT_HOUSEHOLD_PROFILE,
+        adoptedActionIds: [],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.synthesis.mode).toBe('deterministic');
+    expect(res.body.synthesis.fallbackReason).toBeTruthy();
   });
 });
 

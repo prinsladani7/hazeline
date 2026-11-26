@@ -218,6 +218,7 @@ export interface DailyScheduleSlot {
 export interface PlanSynthesis {
   mode: 'gemini' | 'deterministic';
   model: string;
+  fallbackReason?: string;
   headline: string;
   situationDiagnosis: string;
   impactNarrative: string;
@@ -240,6 +241,7 @@ export interface ChatTurn {
 export interface AssistantChatResponse {
   mode: 'gemini' | 'deterministic';
   model: string;
+  fallbackReason?: string;
   answer: string;
   keyTakeaways: string[];
   quantifiedImpact: string;

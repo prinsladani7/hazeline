@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SlidersHorizontal,
   Wind,
@@ -73,9 +73,15 @@ export const App: React.FC = () => {
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [geoStatusNote, setGeoStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
   const [serverKeyConfigured, setServerKeyConfigured] = useState(false);
   const [sessionGeminiKey, setSessionGeminiKey] = useState('');
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+
+  const cityReqIdRef = useRef(0);
+  const cityAbortRef = useRef<AbortController | null>(null);
+  const planReqIdRef = useRef(0);
 
   const detectBrowserLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -122,55 +128,98 @@ export const App: React.FC = () => {
     detectBrowserLocation();
   }, [detectBrowserLocation]);
 
-  async function loadCityData(target: LocationTarget) {
+  const loadCityData = useCallback(async (target: LocationTarget) => {
+    cityAbortRef.current?.abort();
+    const controller = new AbortController();
+    cityAbortRef.current = controller;
+    const reqId = ++cityReqIdRef.current;
+
     setLoadingTelemetry(true);
     setErrorMsg(null);
-    try {
-      const [aqData, tlData] = await Promise.all([
-        fetchAirQualityApi(target),
-        fetchTimelineApi(target),
-      ]);
-      setSnapshot(aqData);
-      setTimeline(tlData);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to fetch air quality data',
-      );
-    } finally {
-      setLoadingTelemetry(false);
+    setTimelineError(null);
+
+    const [aqRes, tlRes] = await Promise.allSettled([
+      fetchAirQualityApi(target, controller.signal),
+      fetchTimelineApi(target, controller.signal),
+    ]);
+
+    if (reqId !== cityReqIdRef.current || controller.signal.aborted) {
+      return;
     }
-  }
+
+    if (aqRes.status === 'fulfilled') {
+      setSnapshot(aqRes.value);
+    } else {
+      setErrorMsg(
+        aqRes.reason instanceof Error
+          ? aqRes.reason.message
+          : 'Unable to fetch air quality data.',
+      );
+    }
+
+    if (tlRes.status === 'fulfilled') {
+      setTimeline(tlRes.value);
+    } else {
+      setTimeline(null);
+      setTimelineError(
+        tlRes.reason instanceof Error
+          ? tlRes.reason.message
+          : 'Unable to load 30-day & 7-day weather history.',
+      );
+    }
+
+    setLoadingTelemetry(false);
+  }, []);
 
   useEffect(() => {
     void loadCityData(location);
-  }, [location]);
+    return () => {
+      cityAbortRef.current?.abort();
+    };
+  }, [location, loadCityData]);
 
   const localComputed = useMemo(() => {
     if (!snapshot) return null;
     return buildRecommendationsAndLedger(profile, snapshot, adoptedActionIds);
   }, [profile, snapshot, adoptedActionIds]);
 
+  const syncPlan = useCallback(
+    async (snap: AirQualitySnapshot) => {
+      const reqId = ++planReqIdRef.current;
+      setPlanError(null);
+      try {
+        const res = await fetchPlanApi({
+          location: snap.location,
+          profile,
+          adoptedActionIds,
+          sessionGeminiKey,
+        });
+        if (reqId === planReqIdRef.current) {
+          setPlan(res);
+        }
+      } catch (err) {
+        if (reqId === planReqIdRef.current) {
+          setPlanError(
+            err instanceof Error
+              ? err.message
+              : 'Could not refresh tailored routine plan.',
+          );
+        }
+      }
+    },
+    [profile, adoptedActionIds, sessionGeminiKey],
+  );
+
   useEffect(() => {
     if (!snapshot) return;
-    let cancelled = false;
     const timer = setTimeout(() => {
-      void fetchPlanApi({
-        location: snapshot.location,
-        profile,
-        adoptedActionIds,
-        sessionGeminiKey,
-      })
-        .then((res) => {
-          if (!cancelled) setPlan(res);
-        })
-        .catch(() => {});
+      void syncPlan(snapshot);
     }, 220);
 
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
-  }, [snapshot, profile, adoptedActionIds, sessionGeminiKey]);
+  }, [snapshot, syncPlan]);
 
   function handleToggleAction(id: string) {
     setAdoptedActionIds((prev) =>
@@ -254,8 +303,36 @@ export const App: React.FC = () => {
         />
 
         {errorMsg && (
-          <div className="alert alert-danger mt-3 fw-semibold" role="alert">
-            {errorMsg}
+          <div
+            className="alert alert-danger mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2 fw-semibold"
+            role="alert"
+          >
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-danger bg-white"
+              onClick={() => void loadCityData(location)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {planError && (
+          <div
+            className="alert alert-warning mt-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small"
+            role="status"
+          >
+            <span>{planError}</span>
+            {snapshot && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-dark bg-white"
+                onClick={() => void syncPlan(snapshot)}
+              >
+                Retry Plan
+              </button>
+            )}
           </div>
         )}
 
@@ -382,6 +459,17 @@ export const App: React.FC = () => {
                 {activeTab === 'outlook' &&
                   (timeline ? (
                     <WeatherOutlookPanel timeline={timeline} />
+                  ) : timelineError ? (
+                    <div className="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2" role="alert">
+                      <span>{timelineError}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-dark bg-white"
+                        onClick={() => void loadCityData(location)}
+                      >
+                        Retry
+                      </button>
+                    </div>
                   ) : (
                     <div className="card">
                       <div className="card-body p-4 text-body-secondary">

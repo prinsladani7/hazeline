@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { buildRecommendationsAndLedger } from '../shared/impactEngine.js';
 import type { PlanResponse } from '../shared/types.js';
@@ -16,12 +16,12 @@ import {
 } from './openMeteo.js';
 
 const locationSchema = z.object({
-  name: z.string().min(1).max(120),
-  country: z.string().min(1).max(120).default('Unknown'),
-  admin1: z.string().max(120).optional(),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  timezone: z.string().max(80).optional(),
+  name: z.string().trim().min(1).max(120),
+  country: z.string().trim().min(1).max(120).default('India'),
+  admin1: z.string().trim().max(120).optional(),
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  timezone: z.string().trim().max(80).optional(),
 });
 
 const householdProfileSchema = z.object({
@@ -30,8 +30,8 @@ const householdProfileSchema = z.object({
     .array(z.enum(['children', 'seniors', 'respiratory', 'outdoor_workers']))
     .max(4),
   housingSeal: z.enum(['drafty', 'standard', 'tight']),
-  roomAreaM2: z.number().min(8).max(200),
-  ceilingHeightM: z.number().min(2).max(5),
+  roomAreaM2: z.number().finite().min(8).max(200),
+  ceilingHeightM: z.number().finite().min(2).max(5),
   cookingFuel: z.enum(['gas_lpg', 'induction_electric', 'biomass_wood']),
   hasVentedRangeHood: z.boolean(),
   heatingSource: z.enum([
@@ -49,7 +49,7 @@ const householdProfileSchema = z.object({
     'walk_cycle',
     'remote',
   ]),
-  weeklyCommuteKm: z.number().min(0).max(600),
+  weeklyCommuteKm: z.number().finite().min(0).max(600),
   usesDieselGenerator: z.boolean(),
   burnsGardenWaste: z.boolean(),
   budgetTier: z.enum(['zero_cost', 'low_budget', 'moderate_upgrade']),
@@ -59,7 +59,7 @@ const householdProfileSchema = z.object({
     'corsi_rosenthal',
     'whole_home_merv13',
   ]),
-  outdoorMinutesPerDay: z.number().min(0).max(240).optional(),
+  outdoorMinutesPerDay: z.number().finite().min(0).max(240).optional(),
   outdoorExertion: z.enum(['light_commute', 'walking', 'cycling_run']).optional(),
   maskType: z.enum(['none', 'surgical_cloth', 'n95_kn95']).optional(),
 });
@@ -86,6 +86,51 @@ const chatRequestSchema = z.object({
     .default([]),
 });
 
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<void>,
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function parseCoords(
+  req: Request,
+  res: Response,
+): { lat: number; lon: number } | null {
+  const latRaw = req.query.lat;
+  const lonRaw = req.query.lon;
+  if (
+    typeof latRaw !== 'string' ||
+    typeof lonRaw !== 'string' ||
+    latRaw.trim() === '' ||
+    lonRaw.trim() === ''
+  ) {
+    res.status(400).json({
+      error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+    });
+    return null;
+  }
+
+  const lat = Number(latRaw);
+  const lon = Number(lonRaw);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    res.status(400).json({
+      error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+    });
+    return null;
+  }
+
+  return { lat, lon };
+}
+
 export function createApiRouter(): Router {
   const router = Router();
 
@@ -106,182 +151,172 @@ export function createApiRouter(): Router {
     res.json({ locations: WINTER_SMOG_PRESETS });
   });
 
-  router.get('/locations/search', async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const locations = await searchLocations(q);
-    res.json({ locations });
-  });
+  router.get(
+    '/locations/search',
+    asyncHandler(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+      const locations = await searchLocations(q);
+      res.json({ locations });
+    }),
+  );
 
-  router.get('/locations/reverse', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lon = Number(req.query.lon);
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon) ||
-      lat < -90 ||
-      lat > 90 ||
-      lon < -180 ||
-      lon > 180
-    ) {
-      res.status(400).json({
-        error: 'Valid numeric lat and lon query params are required.',
+  router.get(
+    '/locations/reverse',
+    asyncHandler(async (req, res) => {
+      const coords = parseCoords(req, res);
+      if (!coords) return;
+      const result = await reverseIndianLocation(coords.lat, coords.lon);
+      res.json(result);
+    }),
+  );
+
+  router.get(
+    '/timeline',
+    asyncHandler(async (req, res) => {
+      const coords = parseCoords(req, res);
+      if (!coords) return;
+
+      const name =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? req.query.name.trim().slice(0, 120)
+          : `City (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
+      const admin1 =
+        typeof req.query.admin1 === 'string' && req.query.admin1.trim()
+          ? req.query.admin1.trim().slice(0, 120)
+          : undefined;
+
+      const timeline = await fetchWeatherTimeline({
+        name,
+        country: 'India',
+        admin1,
+        latitude: coords.lat,
+        longitude: coords.lon,
+        timezone: 'Asia/Kolkata',
       });
-      return;
-    }
-    const result = await reverseIndianLocation(lat, lon);
-    res.json(result);
-  });
+      res.json(timeline);
+    }),
+  );
 
-  router.get('/timeline', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lon = Number(req.query.lon);
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lon) ||
-      lat < -90 ||
-      lat > 90 ||
-      lon < -180 ||
-      lon > 180
-    ) {
-      res.status(400).json({
-        error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+  router.get(
+    '/air-quality',
+    asyncHandler(async (req, res) => {
+      const coords = parseCoords(req, res);
+      if (!coords) return;
+
+      const name =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? req.query.name.trim().slice(0, 120)
+          : `Location (${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)})`;
+      const country =
+        typeof req.query.country === 'string' && req.query.country.trim()
+          ? req.query.country.trim().slice(0, 120)
+          : 'India';
+      const admin1 =
+        typeof req.query.admin1 === 'string' && req.query.admin1.trim()
+          ? req.query.admin1.trim().slice(0, 120)
+          : undefined;
+
+      const snapshot = await fetchAirQualitySnapshot({
+        name,
+        country,
+        admin1,
+        latitude: coords.lat,
+        longitude: coords.lon,
       });
-      return;
-    }
+      res.json(snapshot);
+    }),
+  );
 
-    const name =
-      typeof req.query.name === 'string' && req.query.name.trim()
-        ? req.query.name.trim().slice(0, 120)
-        : `City (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
-    const admin1 =
-      typeof req.query.admin1 === 'string' && req.query.admin1.trim()
-        ? req.query.admin1.trim().slice(0, 120)
-        : undefined;
+  router.post(
+    '/plan',
+    asyncHandler(async (req, res) => {
+      const parsed = planRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid plan request payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
 
-    const timeline = await fetchWeatherTimeline({
-      name,
-      country: 'India',
-      admin1,
-      latitude: lat,
-      longitude: lon,
-      timezone: 'Asia/Kolkata',
-    });
-    res.json(timeline);
-  });
+      const { location, profile, adoptedActionIds } = parsed.data;
+      const overrideKey =
+        typeof req.header('x-gemini-api-key') === 'string'
+          ? req.header('x-gemini-api-key')
+          : undefined;
 
-  router.get('/air-quality', async (req, res) => {
-    const lat = Number(req.query.lat);
-    const lon = Number(req.query.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-      res.status(400).json({
-        error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+      const snapshot = await fetchAirQualitySnapshot(location);
+      const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
+        profile,
+        snapshot,
+        adoptedActionIds,
+      );
+
+      const synthesis = await synthesizeFamilyPlan({
+        snapshot,
+        profile,
+        audit,
+        ledger,
+        recommendations,
+        overrideApiKey: overrideKey,
       });
-      return;
-    }
 
-    const name =
-      typeof req.query.name === 'string' && req.query.name.trim()
-        ? req.query.name.trim().slice(0, 120)
-        : `Location (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
-    const country =
-      typeof req.query.country === 'string' && req.query.country.trim()
-        ? req.query.country.trim().slice(0, 120)
-        : 'Unknown';
-    const admin1 =
-      typeof req.query.admin1 === 'string' && req.query.admin1.trim()
-        ? req.query.admin1.trim().slice(0, 120)
-        : undefined;
+      const responseBody: PlanResponse = {
+        audit,
+        ledger,
+        recommendations,
+        synthesis,
+      };
 
-    const snapshot = await fetchAirQualitySnapshot({
-      name,
-      country,
-      admin1,
-      latitude: lat,
-      longitude: lon,
-    });
-    res.json(snapshot);
-  });
+      res.json(responseBody);
+    }),
+  );
 
-  router.post('/plan', async (req, res) => {
-    const parsed = planRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: 'Invalid plan request payload',
-        details: parsed.error.flatten(),
+  router.post(
+    '/assistant/chat',
+    asyncHandler(async (req, res) => {
+      const parsed = chatRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid chat request payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const { question, location, profile, adoptedActionIds, history } =
+        parsed.data;
+      const overrideKey =
+        typeof req.header('x-gemini-api-key') === 'string'
+          ? req.header('x-gemini-api-key')
+          : undefined;
+
+      const snapshot = await fetchAirQualitySnapshot(location);
+      const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
+        profile,
+        snapshot,
+        adoptedActionIds,
+      );
+
+      const answer = await answerAssistantQuestion({
+        question,
+        history,
+        snapshot,
+        profile,
+        audit,
+        ledger,
+        recommendations,
+        overrideApiKey: overrideKey,
       });
-      return;
-    }
 
-    const { location, profile, adoptedActionIds } = parsed.data;
-    const overrideKey =
-      typeof req.header('x-gemini-api-key') === 'string'
-        ? req.header('x-gemini-api-key')
-        : undefined;
+      res.json(answer);
+    }),
+  );
 
-    const snapshot = await fetchAirQualitySnapshot(location);
-    const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
-      profile,
-      snapshot,
-      adoptedActionIds,
-    );
-
-    const synthesis = await synthesizeFamilyPlan({
-      snapshot,
-      profile,
-      audit,
-      ledger,
-      recommendations,
-      overrideApiKey: overrideKey,
-    });
-
-    const responseBody: PlanResponse = {
-      audit,
-      ledger,
-      recommendations,
-      synthesis,
-    };
-
-    res.json(responseBody);
-  });
-
-  router.post('/assistant/chat', async (req, res) => {
-    const parsed = chatRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: 'Invalid chat request payload',
-        details: parsed.error.flatten(),
-      });
-      return;
-    }
-
-    const { question, location, profile, adoptedActionIds, history } =
-      parsed.data;
-    const overrideKey =
-      typeof req.header('x-gemini-api-key') === 'string'
-        ? req.header('x-gemini-api-key')
-        : undefined;
-
-    const snapshot = await fetchAirQualitySnapshot(location);
-    const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
-      profile,
-      snapshot,
-      adoptedActionIds,
-    );
-
-    const answer = await answerAssistantQuestion({
-      question,
-      history,
-      snapshot,
-      profile,
-      audit,
-      ledger,
-      recommendations,
-      overrideApiKey: overrideKey,
-    });
-
-    res.json(answer);
+  // Explicit 404 JSON for unknown /api/* endpoints
+  router.use((_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   return router;
 }
-

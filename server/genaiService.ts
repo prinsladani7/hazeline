@@ -11,6 +11,20 @@ import type {
 } from '../shared/types.js';
 import { serverConfig } from './config.js';
 
+function sanitizeGenAiError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/API_KEY_INVALID|API key not valid|401|403/i.test(msg)) {
+    return 'Provided Gemini API key was rejected — using verified physics fallback.';
+  }
+  if (/429|quota|rate limit/i.test(msg)) {
+    return 'Gemini API quota temporarily reached — using verified physics fallback.';
+  }
+  if (/timeout|aborted|fetch failed|ENOTFOUND/i.test(msg)) {
+    return 'Gemini API unreachable — using verified physics fallback.';
+  }
+  return 'Gemini synthesis unavailable — using verified physics fallback.';
+}
+
 function buildDeterministicPlan(
   snapshot: AirQualitySnapshot,
   profile: HouseholdProfile,
@@ -184,6 +198,7 @@ export async function synthesizeFamilyPlan(params: {
     );
   }
 
+  let fallbackReason: string | undefined;
   try {
     const ai = new GoogleGenAI({ apiKey });
     const promptContext = {
@@ -282,17 +297,19 @@ ${JSON.stringify(promptContext)}`,
         };
       }
     }
-  } catch {
-    // Graceful fallback if API key is invalid, rate-limited, or network unavailable
+  } catch (err) {
+    fallbackReason = sanitizeGenAiError(err);
+    console.warn('[HazeLine] Gemini plan fallback:', fallbackReason);
   }
 
-  return buildDeterministicPlan(
+  const deterministic = buildDeterministicPlan(
     snapshot,
     profile,
     audit,
     ledger,
     recommendations,
   );
+  return fallbackReason ? { ...deterministic, fallbackReason } : deterministic;
 }
 
 export async function answerAssistantQuestion(params: {
@@ -328,6 +345,7 @@ export async function answerAssistantQuestion(params: {
     );
   }
 
+  let fallbackReason: string | undefined;
   try {
     const ai = new GoogleGenAI({ apiKey });
     const recentHistory = history
@@ -384,11 +402,12 @@ Respond strictly using verified numbers from above. Explain direct cause-and-eff
         };
       }
     }
-  } catch {
-    // Fall back to deterministic grounded answer
+  } catch (err) {
+    fallbackReason = sanitizeGenAiError(err);
+    console.warn('[HazeLine] Gemini chat fallback:', fallbackReason);
   }
 
-  return buildDeterministicChatAnswer(
+  const deterministic = buildDeterministicChatAnswer(
     question,
     snapshot,
     profile,
@@ -396,4 +415,5 @@ Respond strictly using verified numbers from above. Explain direct cause-and-eff
     ledger,
     recommendations,
   );
+  return fallbackReason ? { ...deterministic, fallbackReason } : deterministic;
 }

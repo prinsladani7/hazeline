@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { serverConfig } from './config.js';
 import { createApiRouter } from './routes.js';
@@ -51,6 +51,23 @@ export function createApp(): express.Express {
     });
   }
 
+  // Centralized Express error middleware (malformed JSON 400 + unexpected 500)
+  app.use(
+    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      const syntaxErr = err as { type?: string; status?: number; message?: string };
+      if (syntaxErr?.type === 'entity.parse.failed' || syntaxErr?.status === 400) {
+        res.status(400).json({
+          error: 'Malformed JSON payload in request body.',
+        });
+        return;
+      }
+      console.error('[HazeLine] Unhandled server error:', err);
+      res.status(500).json({
+        error: 'Internal server error while processing your request.',
+      });
+    },
+  );
+
   return app;
 }
 
@@ -60,10 +77,27 @@ const isMainModule =
 
 if (isMainModule) {
   const app = createApp();
-  app.listen(serverConfig.port, () => {
+  const server = app.listen(serverConfig.port, () => {
     console.log(
       `[HazeLine] Server listening on http://localhost:${serverConfig.port} (${serverConfig.nodeEnv})`,
     );
   });
-}
 
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(
+        `[HazeLine] Port ${serverConfig.port} is already in use. Stop the existing server or set a different PORT in .env.`,
+      );
+      process.exit(1);
+    }
+    console.error('[HazeLine] Server failed to start:', err);
+    process.exit(1);
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`[HazeLine] Received ${signal}, shutting down cleanly...`);
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}

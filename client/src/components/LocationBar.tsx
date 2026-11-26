@@ -27,14 +27,30 @@ export const LocationBar: React.FC<LocationBarProps> = ({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LocationTarget[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    if (!query.trim()) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchFeedback('Please type an Indian city name to search.');
+      return;
+    }
     setSearching(true);
+    setSearchFeedback(null);
     try {
-      const found = await searchLocationsApi(query.trim());
+      const found = await searchLocationsApi(trimmed);
       setResults(found);
+      if (found.length === 0) {
+        setSearchFeedback(
+          `No Indian city matched "${trimmed}". Try Delhi, Mumbai, Surat, Pune, or Patna.`,
+        );
+      }
+    } catch (err) {
+      setResults([]);
+      setSearchFeedback(
+        err instanceof Error ? err.message : 'Unable to search cities right now.',
+      );
     } finally {
       setSearching(false);
     }
@@ -112,6 +128,12 @@ export const LocationBar: React.FC<LocationBarProps> = ({
             </form>
           </div>
         </div>
+
+        {searchFeedback && (
+          <div className="alert alert-warning py-2 px-3 mt-2 mb-0 small" role="status">
+            {searchFeedback}
+          </div>
+        )}
 
         {results.length > 0 && (
           <div className="mt-2 pt-2 border-top d-flex flex-wrap gap-2 align-items-center">

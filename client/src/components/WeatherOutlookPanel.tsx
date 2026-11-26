@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CalendarRange,
   Sun,
@@ -40,6 +40,12 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
     useState<DailyWeatherPoint | null>(
       timeline.past30Days[timeline.past30Days.length - 1] ?? null,
     );
+
+  useEffect(() => {
+    setSelectedMonthDay(
+      timeline.past30Days[timeline.past30Days.length - 1] ?? null,
+    );
+  }, [timeline]);
 
   const activeList =
     rangeTab === 'next7'

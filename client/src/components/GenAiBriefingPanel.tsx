@@ -37,15 +37,20 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
   const [showKeyBox, setShowKeyBox] = useState(false);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [turns, setTurns] = useState<
     Array<{ user: string; reply: AssistantChatResponse }>
   >([]);
 
   async function askQuestion(qText: string) {
     const trimmed = qText.trim();
-    if (!trimmed || loading) return;
+    if (trimmed.length < 2) {
+      setChatError('Please enter at least 2 characters for your question.');
+      return;
+    }
+    if (loading) return;
     setLoading(true);
-    setQuestion('');
+    setChatError(null);
 
     const history: ChatTurn[] = turns.flatMap((t) => [
       { role: 'user' as const, content: t.user },
@@ -62,6 +67,13 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
         sessionGeminiKey,
       });
       setTurns((prev) => [...prev, { user: trimmed, reply }]);
+      setQuestion('');
+    } catch (err) {
+      setChatError(
+        err instanceof Error
+          ? err.message
+          : 'Could not get an answer right now. Please try again.',
+      );
     } finally {
       setLoading(false);
     }
@@ -97,6 +109,12 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
                 : 'Connect Gemini Key (Optional)'}
             </button>
           </div>
+
+          {synthesis.fallbackReason && (
+            <div className="alert alert-warning py-2 px-3 mt-2 mb-0 small" role="status">
+              {synthesis.fallbackReason}
+            </div>
+          )}
 
           {showKeyBox && (
             <div className="no-print mt-3 p-3 rounded-3 bg-muted-warm border">
@@ -221,8 +239,19 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
                   <div className="mono small text-pine fw-semibold mt-2">
                     {t.reply.quantifiedImpact}
                   </div>
+                  {t.reply.fallbackReason && (
+                    <div className="small text-ochre mt-1">
+                      Note: {t.reply.fallbackReason}
+                    </div>
+                  )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {chatError && (
+            <div className="alert alert-danger py-2 px-3 mt-3 mb-0 small" role="alert">
+              {chatError}
             </div>
           )}
 
