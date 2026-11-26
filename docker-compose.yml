@@ -1,0 +1,13 @@
+services:
+  hazeline:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - AIR_QUALITY_CACHE_TTL=${AIR_QUALITY_CACHE_TTL:-600}
+    restart: unless-stopped
+
