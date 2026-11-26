@@ -29,8 +29,12 @@ tests/    -> Vitest unit & Supertest API integration tests
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start (Windows One-Click or CLI)
 
+### One-Click Windows Launcher (`start.exe`)
+Double-click **`start.exe`** in the project root (built from [launcher/StartHazeLine.cs](./launcher/StartHazeLine.cs)). It automatically verifies Node.js, builds `dist/` if needed, starts the production server on port `3000` (or `PORT` in `.env`), and opens **http://localhost:3000** in your browser.
+
+### Manual CLI Setup
 ```bash
 # 1. Install dependencies
 npm install
