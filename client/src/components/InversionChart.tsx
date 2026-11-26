@@ -84,247 +84,212 @@ export const InversionChart: React.FC<InversionChartProps> = ({
   const whoY = yPm(15);
 
   return (
-    <div className="card" style={{ padding: 20 }}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'baseline',
-          flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 10,
-        }}
-      >
-        <div>
-          <h3 style={{ fontSize: 20 }}>
-            24-Hour Smog &amp; Boundary-Layer Mixing Forecast
-          </h3>
-          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            Hover or tap any hour to inspect outdoor vs. indoor concentration and inversion height.
-          </p>
+    <div className="card">
+      <div className="card-body p-3 p-md-4">
+        <div className="d-flex justify-content-between align-items-baseline flex-wrap gap-2 mb-2">
+          <div>
+            <h3 className="h4 mb-1">
+              24-Hour Smog &amp; Boundary-Layer Mixing Forecast
+            </h3>
+            <p className="small text-body-secondary mb-0">
+              Hover or tap any hour to inspect outdoor vs. indoor PM₂.₅ and inversion height.
+            </p>
+          </div>
+
+          <div className="d-flex gap-3 small fw-semibold flex-wrap">
+            <span className="text-terracotta">━━ Outdoor PM₂.₅</span>
+            <span className="text-pine">━━ Your Indoor PM₂.₅</span>
+            <span className="text-secondary">▮ Mixing Height (m)</span>
+          </div>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            gap: 12,
-            fontSize: 12,
-            fontWeight: 600,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span style={{ color: 'var(--accent-terracotta)' }}>━━ Outdoor PM₂.₅</span>
-          <span style={{ color: 'var(--accent-pine)' }}>━━ Your Indoor PM₂.₅</span>
-          <span style={{ color: '#64748b' }}>▮ Mixing Height (m)</span>
+        <div className="d-flex flex-wrap gap-3 align-items-center justify-content-between p-2 px-3 rounded-2 bg-paper-soft border mb-3 small">
+          <strong className="mono">{fullHourLabel(activeHour.time)}</strong>
+          <div className="mono d-flex flex-wrap gap-3">
+            <span className="text-terracotta">Street: {activeHour.pm25} µg/m³</span>
+            <span className="text-pine">Indoors: {activeIndoor} µg/m³</span>
+            <span>PBL: {activeHour.boundaryLayerM} m</span>
+            <span>Wind: {activeHour.windSpeedKmh} km/h</span>
+            <span className="text-capitalize">
+              State: <strong>{activeHour.inversionRisk}</strong>
+            </span>
+          </div>
         </div>
-      </div>
 
-      {/* Interactive Selected-Hour Inspection Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 12,
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '8px 12px',
-          borderRadius: 'var(--radius-sm)',
-          background: 'var(--bg-paper)',
-          border: '1px solid var(--border-hairline)',
-          marginBottom: 10,
-          fontSize: 12.5,
-        }}
-      >
-        <strong className="mono">{fullHourLabel(activeHour.time)}</strong>
-        <div className="mono" style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
-          <span style={{ color: 'var(--accent-terracotta)' }}>
-            Street: {activeHour.pm25} µg/m³
-          </span>
-          <span style={{ color: 'var(--accent-pine)' }}>
-            Indoors: {activeIndoor} µg/m³
-          </span>
-          <span>PBL: {activeHour.boundaryLayerM} m</span>
-          <span>Wind: {activeHour.windSpeedKmh} km/h</span>
-          <span style={{ textTransform: 'capitalize' }}>
-            State: <strong>{activeHour.inversionRisk}</strong>
-          </span>
-        </div>
-      </div>
+        <div className="table-responsive">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ width: '100%', minWidth: 500, height: 'auto', display: 'block' }}
+            role="img"
+            aria-label="24-hour PM2.5 and thermal inversion boundary layer chart"
+          >
+            {ventilationWindows.map((win) => {
+              const startIdx = data.findIndex((d) => d.time === win.startIso);
+              const endIdx = data.findIndex((d) => d.time === win.endIso);
+              if (startIdx < 0 || win.rating === 'avoid') return null;
+              const x1 = xAt(startIdx) - 8;
+              const x2 = xAt(endIdx >= startIdx ? endIdx : startIdx) + 8;
+              return (
+                <rect
+                  key={win.startIso}
+                  x={x1}
+                  y={padT}
+                  width={Math.max(16, x2 - x1)}
+                  height={plotH}
+                  fill={win.rating === 'optimal' ? '#1f6e4a1f' : '#a1620718'}
+                  rx={4}
+                />
+              );
+            })}
 
-      <div style={{ width: '100%', overflowX: 'auto' }}>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', minWidth: 500, height: 'auto', display: 'block' }}
-          role="img"
-          aria-label="24-hour PM2.5 and thermal inversion boundary layer chart"
-        >
-          {ventilationWindows.map((win) => {
-            const startIdx = data.findIndex((d) => d.time === win.startIso);
-            const endIdx = data.findIndex((d) => d.time === win.endIso);
-            if (startIdx < 0 || win.rating === 'avoid') return null;
-            const x1 = xAt(startIdx) - 8;
-            const x2 = xAt(endIdx >= startIdx ? endIdx : startIdx) + 8;
-            return (
-              <rect
-                key={win.startIso}
-                x={x1}
-                y={padT}
-                width={Math.max(16, x2 - x1)}
-                height={plotH}
-                fill={win.rating === 'optimal' ? '#1f6e4a1f' : '#a1620718'}
-                rx={4}
-              />
-            );
-          })}
+            <path d={pblArea} fill="rgba(100, 116, 139, 0.14)" />
 
-          <path d={pblArea} fill="rgba(100, 116, 139, 0.14)" />
+            {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+              const y = padT + plotH * (1 - frac);
+              const val = Math.round(maxPm * frac);
+              return (
+                <g key={frac}>
+                  <line
+                    x1={padL}
+                    y1={y}
+                    x2={padL + plotW}
+                    y2={y}
+                    stroke="#e7e1d5"
+                    strokeDasharray={frac === 0 ? undefined : '3 3'}
+                  />
+                  <text
+                    x={padL - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    fontSize="10.5"
+                    fill="#6c727a"
+                    fontFamily="var(--font-mono)"
+                  >
+                    {val}
+                  </text>
+                </g>
+              );
+            })}
 
-          {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-            const y = padT + plotH * (1 - frac);
-            const val = Math.round(maxPm * frac);
-            return (
-              <g key={frac}>
+            {whoY >= padT && whoY <= padT + plotH && (
+              <g>
                 <line
                   x1={padL}
-                  y1={y}
+                  y1={whoY}
                   x2={padL + plotW}
-                  y2={y}
-                  stroke="#e7e1d5"
-                  strokeDasharray={frac === 0 ? undefined : '3 3'}
+                  y2={whoY}
+                  stroke="#1f6e4a"
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.6}
                 />
                 <text
-                  x={padL - 8}
+                  x={padL + 4}
+                  y={whoY - 4}
+                  fontSize="10"
+                  fill="#1f6e4a"
+                  fontWeight="600"
+                >
+                  WHO 24h (15 µg/m³)
+                </text>
+              </g>
+            )}
+
+            {[0, 0.5, 1].map((frac) => {
+              const y = padT + plotH * (1 - frac);
+              const mVal = Math.round(maxPbl * frac);
+              return (
+                <text
+                  key={`pbl-${frac}`}
+                  x={padL + plotW + 6}
                   y={y + 4}
-                  textAnchor="end"
+                  textAnchor="start"
+                  fontSize="10"
+                  fill="#64748b"
+                  fontFamily="var(--font-mono)"
+                >
+                  {mVal}m
+                </text>
+              );
+            })}
+
+            <path
+              d={outdoorPath}
+              fill="none"
+              stroke="#b44b24"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            {indoorPath && (
+              <path
+                d={indoorPath}
+                fill="none"
+                stroke="#1f6e4a"
+                strokeWidth={2.5}
+                strokeLinejoin="round"
+              />
+            )}
+
+            <line
+              x1={xAt(activeIdx)}
+              y1={padT}
+              x2={xAt(activeIdx)}
+              y2={padT + plotH}
+              stroke="#181a1d"
+              strokeOpacity={0.25}
+              strokeDasharray="2 2"
+            />
+            <circle
+              cx={xAt(activeIdx)}
+              cy={yPm(activeHour.pm25)}
+              r={4.5}
+              fill="#b44b24"
+              stroke="#fff"
+              strokeWidth={1.5}
+            />
+            <circle
+              cx={xAt(activeIdx)}
+              cy={yPm(activeIndoor)}
+              r={4.5}
+              fill="#1f6e4a"
+              stroke="#fff"
+              strokeWidth={1.5}
+            />
+
+            {data.map((d, i) => {
+              const sliceW = plotW / Math.max(1, data.length);
+              return (
+                <rect
+                  key={`hit-${d.time}`}
+                  x={xAt(i) - sliceW / 2}
+                  y={padT}
+                  width={sliceW}
+                  height={plotH}
+                  fill="transparent"
+                  style={{ cursor: 'pointer' }}
+                  onMouseEnter={() => setSelectedIdx(i)}
+                  onClick={() => setSelectedIdx(i)}
+                />
+              );
+            })}
+
+            {data.map((d, i) => {
+              if (i % 3 !== 0 && i !== data.length - 1) return null;
+              return (
+                <text
+                  key={d.time}
+                  x={xAt(i)}
+                  y={height - 10}
+                  textAnchor="middle"
                   fontSize="10.5"
                   fill="#6c727a"
                   fontFamily="var(--font-mono)"
                 >
-                  {val}
+                  {shortHour(d.time)}
                 </text>
-              </g>
-            );
-          })}
-
-          {whoY >= padT && whoY <= padT + plotH && (
-            <g>
-              <line
-                x1={padL}
-                y1={whoY}
-                x2={padL + plotW}
-                y2={whoY}
-                stroke="#1f6e4a"
-                strokeDasharray="4 4"
-                strokeOpacity={0.6}
-              />
-              <text
-                x={padL + 4}
-                y={whoY - 4}
-                fontSize="10"
-                fill="#1f6e4a"
-                fontWeight="600"
-              >
-                WHO 24h (15 µg/m³)
-              </text>
-            </g>
-          )}
-
-          {[0, 0.5, 1].map((frac) => {
-            const y = padT + plotH * (1 - frac);
-            const mVal = Math.round(maxPbl * frac);
-            return (
-              <text
-                key={`pbl-${frac}`}
-                x={padL + plotW + 6}
-                y={y + 4}
-                textAnchor="start"
-                fontSize="10"
-                fill="#64748b"
-                fontFamily="var(--font-mono)"
-              >
-                {mVal}m
-              </text>
-            );
-          })}
-
-          <path
-            d={outdoorPath}
-            fill="none"
-            stroke="#b44b24"
-            strokeWidth={2.5}
-            strokeLinejoin="round"
-          />
-          {indoorPath && (
-            <path
-              d={indoorPath}
-              fill="none"
-              stroke="#1f6e4a"
-              strokeWidth={2.5}
-              strokeLinejoin="round"
-            />
-          )}
-
-          {/* Selected crosshair and hover/tap targets */}
-          <line
-            x1={xAt(activeIdx)}
-            y1={padT}
-            x2={xAt(activeIdx)}
-            y2={padT + plotH}
-            stroke="#181a1d"
-            strokeOpacity={0.25}
-            strokeDasharray="2 2"
-          />
-          <circle
-            cx={xAt(activeIdx)}
-            cy={yPm(activeHour.pm25)}
-            r={4.5}
-            fill="#b44b24"
-            stroke="#fff"
-            strokeWidth={1.5}
-          />
-          <circle
-            cx={xAt(activeIdx)}
-            cy={yPm(activeIndoor)}
-            r={4.5}
-            fill="#1f6e4a"
-            stroke="#fff"
-            strokeWidth={1.5}
-          />
-
-          {data.map((d, i) => {
-            const sliceW = plotW / Math.max(1, data.length);
-            return (
-              <rect
-                key={`hit-${d.time}`}
-                x={xAt(i) - sliceW / 2}
-                y={padT}
-                width={sliceW}
-                height={plotH}
-                fill="transparent"
-                style={{ cursor: 'pointer' }}
-                onMouseEnter={() => setSelectedIdx(i)}
-                onClick={() => setSelectedIdx(i)}
-              />
-            );
-          })}
-
-          {data.map((d, i) => {
-            if (i % 3 !== 0 && i !== data.length - 1) return null;
-            return (
-              <text
-                key={d.time}
-                x={xAt(i)}
-                y={height - 10}
-                textAnchor="middle"
-                fontSize="10.5"
-                fill="#6c727a"
-                fontFamily="var(--font-mono)"
-              >
-                {shortHour(d.time)}
-              </text>
-            );
-          })}
-        </svg>
+              );
+            })}
+          </svg>
+        </div>
       </div>
     </div>
   );

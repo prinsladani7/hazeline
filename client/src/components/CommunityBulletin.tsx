@@ -23,7 +23,6 @@ export const CommunityBulletin: React.FC<CommunityBulletinProps> = ({
   const [neighborHouseholds, setNeighborHouseholds] = useState(50);
   const bestWindow = snapshot.ventilationWindows[0];
 
-  // Collective airshed math: scale active household reductions across N participating homes
   const pm25KgPerMonth =
     Math.round(
       ((ledger.neighborhoodPm25AvoidedGWeek * 4.3 * neighborHouseholds) / 1000) *
@@ -38,209 +37,179 @@ export const CommunityBulletin: React.FC<CommunityBulletinProps> = ({
   );
 
   return (
-    <div className="card" style={{ padding: 24 }}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          flexWrap: 'wrap',
-          gap: 12,
-          paddingBottom: 14,
-          borderBottom: '2px solid var(--bg-ink)',
-        }}
-      >
-        <div>
-          <div
-            style={{
-              fontSize: 11.5,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.09em',
-              color: 'var(--text-muted)',
-            }}
-          >
-            Printable Neighborhood &amp; Family Clean-Air Bulletin
-          </div>
-          <h2 style={{ fontSize: 27, marginTop: 3 }}>
-            {snapshot.location.name} Winter Smog Action Sheet
-          </h2>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-primary no-print"
-          onClick={() => window.print()}
-        >
-          <Printer size={15} /> Print / Save PDF Bulletin
-        </button>
-      </div>
-
-      <div className="grid-3" style={{ marginTop: 18 }}>
-        <div style={{ padding: 14, background: 'var(--bg-paper)', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-            CURRENT STREET AIR
-          </div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {snapshot.current.pm25} µg/m³ (AQI {snapshot.current.category.aqi})
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-            {snapshot.current.category.band} · PBL {snapshot.current.boundaryLayerM} m
-          </div>
-        </div>
-
-        <div style={{ padding: 14, background: 'var(--bg-paper)', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-            SAFEST WINDOW TODAY
-          </div>
-          <div className="mono" style={{ fontSize: 19, fontWeight: 700, marginTop: 4 }}>
-            {bestWindow
-              ? `${bestWindow.startLabel} – ${bestWindow.endLabel}`
-              : 'Keep Sealed'}
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-            Rating: {bestWindow?.rating.toUpperCase() ?? 'AVOID'}
-          </div>
-        </div>
-
-        <div style={{ padding: 14, background: 'var(--accent-pine-soft)', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent-pine)' }}>
-            HOUSEHOLD TARGET INDOOR
-          </div>
-          <div
-            className="mono"
-            style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent-pine)', marginTop: 4 }}
-          >
-            {audit.effectiveIndoorPm25} µg/m³
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-            Saving {ledger.neighborhoodPm25AvoidedGWeek} g/wk street PM₂.₅
-          </div>
-        </div>
-      </div>
-
-      <div
-        style={{
-          marginTop: 18,
-          padding: 16,
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--accent-pine)',
-          background: 'var(--accent-pine-soft)',
-        }}
-      >
+    <div className="card">
+      <div className="card-body p-3 p-md-4">
         <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
+          className="d-flex justify-content-between align-items-start flex-wrap gap-2 pb-3"
+          style={{ borderBottom: '2px solid var(--bg-ink)' }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-            <Users size={16} color="var(--accent-pine)" />
-            Neighborhood Collective Ripple Simulator
+          <div>
+            <div
+              className="text-uppercase fw-bold text-body-secondary"
+              style={{ fontSize: '0.7rem', letterSpacing: '0.09em' }}
+            >
+              Printable Neighborhood &amp; Family Clean-Air Bulletin
+            </div>
+            <h2 className="h3 mt-1 mb-0">
+              {snapshot.location.name} Winter Smog Action Sheet
+            </h2>
           </div>
-          <span className="mono" style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-pine)' }}>
-            If {neighborHouseholds} local households adopt your plan:
-          </span>
+
+          <button
+            type="button"
+            className="btn btn-dark btn-sm no-print d-inline-flex align-items-center gap-1"
+            onClick={() => window.print()}
+          >
+            <Printer size={15} /> Print / Save PDF Bulletin
+          </button>
         </div>
 
-        <div className="no-print" style={{ marginTop: 10 }}>
-          <input
-            type="range"
-            min={5}
-            max={500}
-            step={5}
-            value={neighborHouseholds}
-            onChange={(e) => setNeighborHouseholds(Number(e.target.value))}
-            aria-label="Participating neighborhood households"
-            style={{ width: '100%', accentColor: 'var(--accent-pine)' }}
-          />
-        </div>
+        <div className="row g-3 mt-1">
+          <div className="col-12 col-md-4">
+            <div className="p-3 rounded-3 bg-paper-soft border h-100">
+              <div className="form-label-caps">Current Street Air</div>
+              <div className="mono fw-bold fs-5 mt-1">
+                {snapshot.current.pm25} µg/m³ (AQI {snapshot.current.category.aqi})
+              </div>
+              <div className="small text-body-secondary mt-1">
+                {snapshot.current.category.band} · PBL{' '}
+                {snapshot.current.boundaryLayerM} m
+              </div>
+            </div>
+          </div>
 
-        <div className="grid-3" style={{ marginTop: 10 }}>
-          <div style={{ background: '#fff', padding: 10, borderRadius: 'var(--radius-sm)' }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
-              BLOCK PM₂.₅ PREVENTED
-            </div>
-            <div className="mono" style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent-pine)' }}>
-              {pm25KgPerMonth} kg/mo
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-              Direct winter soot kept out of street air
-            </div>
-          </div>
-          <div style={{ background: '#fff', padding: 10, borderRadius: 'var(--radius-sm)' }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
-              COMMUNITY CARBON CUT
-            </div>
-            <div className="mono" style={{ fontSize: 20, fontWeight: 700 }}>
-              {co2TonsPerYear} t/yr
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-              Annualized CO₂e avoided
+          <div className="col-12 col-md-4">
+            <div className="p-3 rounded-3 bg-paper-soft border h-100">
+              <div className="form-label-caps">Safest Window Today</div>
+              <div className="mono fw-bold fs-5 mt-1">
+                {bestWindow
+                  ? `${bestWindow.startLabel} – ${bestWindow.endLabel}`
+                  : 'Keep Sealed'}
+              </div>
+              <div className="small text-body-secondary mt-1">
+                Rating: {bestWindow?.rating.toUpperCase() ?? 'AVOID'}
+              </div>
             </div>
           </div>
-          <div style={{ background: '#fff', padding: 10, borderRadius: 'var(--radius-sm)' }}>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
-              COLLECTIVE FUEL SAVINGS
-            </div>
-            <div className="mono" style={{ fontSize: 20, fontWeight: 700 }}>
-              ${annualSavingsCommunityUsd.toLocaleString()}/yr
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-              Retained in neighborhood households
+
+          <div className="col-12 col-md-4">
+            <div className="p-3 rounded-3 bg-pine-soft h-100">
+              <div className="form-label-caps text-pine">
+                Household Target Indoor
+              </div>
+              <div className="mono fw-bold fs-5 text-pine mt-1">
+                {audit.effectiveIndoorPm25} µg/m³
+              </div>
+              <div className="small text-body-secondary mt-1">
+                Saving {ledger.neighborhoodPm25AvoidedGWeek} g/wk street PM₂.₅
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div
-        style={{
-          marginTop: 18,
-          padding: 16,
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-surface-muted)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-          <Megaphone size={16} color="var(--accent-terracotta)" />
-          Neighborhood &amp; Block Coordination Callout
-        </div>
-        <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--text-primary)' }}>
-          {synthesis.communityCallout}
-        </p>
-      </div>
-
-      <div className="grid-2" style={{ marginTop: 18 }}>
-        <div style={{ padding: 14, border: '1px solid var(--border-hairline)', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ fontWeight: 700, fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Shield size={15} color="var(--accent-pine)" />
-            4 Rules Every Household Can Share This Week
+        {/* Collective Ripple Simulator */}
+        <div
+          className="mt-3 p-3 rounded-3 bg-pine-soft"
+          style={{ border: '1px solid var(--accent-pine)' }}
+        >
+          <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div className="d-flex align-items-center gap-2 fw-bold small">
+              <Users size={16} className="text-pine" />
+              Neighborhood Collective Ripple Simulator
+            </div>
+            <span className="mono small fw-bold text-pine">
+              If {neighborHouseholds} local households adopt your plan:
+            </span>
           </div>
-          <ol style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 13.5, display: 'grid', gap: 6 }}>
-            <li>Zero open burning of leaves, cardboard, or scrap wood after sunset.</li>
-            <li>No engine idling at school drop-off gates or residential alleys (&gt;30 sec).</li>
-            <li>Pool a 5-family bulk order of MERV-13 filters to build $55 clean-air cubes.</li>
-            <li>Check on elderly neighbors during Red/Purple AQI thermal inversions.</li>
-          </ol>
+
+          <div className="no-print mt-2">
+            <input
+              type="range"
+              className="form-range"
+              min={5}
+              max={500}
+              step={5}
+              value={neighborHouseholds}
+              onChange={(e) => setNeighborHouseholds(Number(e.target.value))}
+              aria-label="Participating neighborhood households"
+            />
+          </div>
+
+          <div className="row g-2 mt-1">
+            <div className="col-12 col-md-4">
+              <div className="bg-white p-2 px-3 rounded-2 border h-100">
+                <div className="form-label-caps mb-0">Block PM₂.₅ Prevented</div>
+                <div className="mono fw-bold fs-5 text-pine">
+                  {pm25KgPerMonth} kg/mo
+                </div>
+                <div className="small text-body-secondary">
+                  Direct winter soot kept out of street air
+                </div>
+              </div>
+            </div>
+            <div className="col-12 col-md-4">
+              <div className="bg-white p-2 px-3 rounded-2 border h-100">
+                <div className="form-label-caps mb-0">Community Carbon Cut</div>
+                <div className="mono fw-bold fs-5">{co2TonsPerYear} t/yr</div>
+                <div className="small text-body-secondary">
+                  Annualized CO₂e avoided
+                </div>
+              </div>
+            </div>
+            <div className="col-12 col-md-4">
+              <div className="bg-white p-2 px-3 rounded-2 border h-100">
+                <div className="form-label-caps mb-0">
+                  Collective Fuel Savings
+                </div>
+                <div className="mono fw-bold fs-5">
+                  ${annualSavingsCommunityUsd.toLocaleString()}/yr
+                </div>
+                <div className="small text-body-secondary">
+                  Retained in neighborhood households
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div style={{ padding: 14, border: '1px solid var(--border-hairline)', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ fontWeight: 700, fontSize: 14.5 }}>
-            Daily Schedule Summary
+        <div className="mt-3 p-3 rounded-3 bg-muted-warm">
+          <div className="d-flex align-items-center gap-2 fw-bold small">
+            <Megaphone size={16} className="text-terracotta" />
+            Neighborhood &amp; Block Coordination Callout
           </div>
-          <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 13, display: 'grid', gap: 6 }}>
-            {synthesis.dailySchedule.map((slot) => (
-              <li key={slot.windowLabel}>
-                <strong>{slot.windowLabel}:</strong> {slot.title}
-              </li>
-            ))}
-          </ul>
+          <p className="mb-0 mt-1 small text-body">{synthesis.communityCallout}</p>
+        </div>
+
+        <div className="row g-3 mt-1">
+          <div className="col-12 col-md-6">
+            <div className="p-3 rounded-3 border h-100">
+              <div className="fw-bold small d-flex align-items-center gap-1">
+                <Shield size={15} className="text-pine" />
+                4 Rules Every Household Can Share This Week
+              </div>
+              <ol className="small ps-3 mt-2 mb-0 d-grid gap-1">
+                <li>Zero open burning of leaves, cardboard, or scrap wood after sunset.</li>
+                <li>No engine idling at school drop-off gates or residential alleys (&gt;30 sec).</li>
+                <li>Pool a 5-family bulk order of MERV-13 filters to build $55 clean-air cubes.</li>
+                <li>Check on elderly neighbors during Red/Purple AQI thermal inversions.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div className="col-12 col-md-6">
+            <div className="p-3 rounded-3 border h-100">
+              <div className="fw-bold small">Daily Schedule Summary</div>
+              <ul className="small ps-3 mt-2 mb-0 d-grid gap-1">
+                {synthesis.dailySchedule.map((slot) => (
+                  <li key={slot.windowLabel}>
+                    <strong>{slot.windowLabel}:</strong> {slot.title}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   );
 };
-

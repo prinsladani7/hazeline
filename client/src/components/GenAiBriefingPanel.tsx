@@ -68,273 +68,190 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
   }
 
   return (
-    <div style={{ display: 'grid', gap: 18 }}>
+    <div className="d-grid gap-3">
       {/* Tailored Briefing Card */}
-      <div className="card" style={{ padding: 22 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
-        >
-          <span
-            className="pill"
-            style={{
-              background:
+      <div className="card">
+        <div className="card-body p-3 p-md-4">
+          <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span
+              className={`badge rounded-pill py-2 px-3 ${
                 synthesis.mode === 'gemini'
-                  ? 'var(--accent-pine-soft)'
-                  : 'var(--bg-surface-muted)',
-              color:
-                synthesis.mode === 'gemini'
-                  ? 'var(--accent-pine)'
-                  : 'var(--text-secondary)',
-            }}
-          >
-            {synthesis.mode === 'gemini'
-              ? `GenAI Active · ${synthesis.model}`
-              : 'Grounded Physics Synthesis · Offline/No-Key Mode'}
-          </span>
-
-          <button
-            type="button"
-            className="btn no-print"
-            style={{ fontSize: 12, padding: '5px 10px' }}
-            onClick={() => setShowKeyBox((v) => !v)}
-          >
-            <KeyRound size={13} />
-            {serverKeyConfigured || sessionGeminiKey
-              ? 'Gemini Key Connected'
-              : 'Connect Gemini Key (Optional)'}
-          </button>
-        </div>
-
-        {showKeyBox && (
-          <div
-            className="no-print"
-            style={{
-              marginTop: 12,
-              padding: 12,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-surface-muted)',
-              border: '1px solid var(--border-strong)',
-            }}
-          >
-            <label className="field-label" htmlFor="geminiSessionKey">
-              Optional In-Session Gemini API Key (kept in memory only)
-            </label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                id="geminiSessionKey"
-                type="password"
-                className="input mono"
-                placeholder="AIza..."
-                value={sessionGeminiKey}
-                onChange={(e) => onSessionKeyChange(e.target.value)}
-              />
-              {sessionGeminiKey && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => onSessionKeyChange('')}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 5 }}>
-              Sent only via request header `x-gemini-api-key` to power Gemini 2.5 Flash structured synthesis; never written to disk.
-            </div>
-          </div>
-        )}
-
-        <h2 style={{ fontSize: 25, marginTop: 12 }}>{synthesis.headline}</h2>
-        <p style={{ margin: '10px 0 0', fontSize: 14.5, color: 'var(--text-primary)' }}>
-          {synthesis.situationDiagnosis}
-        </p>
-        <div
-          style={{
-            marginTop: 12,
-            padding: '12px 14px',
-            borderLeft: '3px solid var(--accent-pine)',
-            background: 'var(--accent-pine-soft)',
-            borderRadius: '0 8px 8px 0',
-            fontSize: 13.5,
-            color: 'var(--text-primary)',
-          }}
-        >
-          <strong>Why Your Choices Matter: </strong>
-          {synthesis.impactNarrative}
-        </div>
-
-        {/* 24-Hour Routine Schedule */}
-        <h3 style={{ fontSize: 19, marginTop: 20, marginBottom: 10 }}>
-          Today’s Low-Emission &amp; Clean-Air Routine
-        </h3>
-        <div className="grid-2">
-          {synthesis.dailySchedule.map((slot) => (
-            <div
-              key={slot.windowLabel}
-              style={{
-                padding: 14,
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-hairline)',
-                background: 'var(--bg-paper)',
-              }}
+                  ? 'bg-pine-soft text-pine'
+                  : 'bg-muted-warm text-body-secondary'
+              }`}
+              style={{ fontSize: '0.74rem' }}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    color: 'var(--text-muted)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <Clock size={12} /> {slot.windowLabel}
-                </span>
-                <span
-                  className="pill"
-                  style={{
-                    fontSize: 10.5,
-                    background:
-                      slot.priority === 'critical'
-                        ? 'var(--accent-terracotta-soft)'
-                        : slot.priority === 'recommended'
-                          ? 'var(--accent-pine-soft)'
-                          : 'var(--bg-surface-muted)',
-                    color:
-                      slot.priority === 'critical'
-                        ? 'var(--accent-terracotta)'
-                        : slot.priority === 'recommended'
-                          ? 'var(--accent-pine)'
-                          : 'var(--text-secondary)',
-                  }}
-                >
-                  {slot.priority}
-                </span>
-              </div>
-              <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 6 }}>
-                {slot.title}
-              </div>
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                {slot.rationale}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
+              {synthesis.mode === 'gemini'
+                ? `GenAI Active · ${synthesis.model}`
+                : 'Grounded Physics Synthesis · Offline/No-Key Mode'}
+            </span>
 
-      {/* Interactive Grounded Q&A */}
-      <div className="card no-print" style={{ padding: 22 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <MessageSquareText size={18} color="var(--accent-pine)" />
-          <h3 style={{ fontSize: 20 }}>
-            Ask HazeLine About Your Home, Commute &amp; Smog Readings
-          </h3>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 12 }}>
-          {SUGGESTED_QUESTIONS.map((q) => (
             <button
-              key={q}
               type="button"
-              className="btn"
-              style={{ fontSize: 12, padding: '5px 11px', borderRadius: 999 }}
-              onClick={() => void askQuestion(q)}
-              disabled={loading}
+              className="btn btn-outline-secondary btn-sm no-print d-inline-flex align-items-center gap-1"
+              onClick={() => setShowKeyBox((v) => !v)}
             >
-              {q}
+              <KeyRound size={13} />
+              {serverKeyConfigured || sessionGeminiKey
+                ? 'Gemini Key Connected'
+                : 'Connect Gemini Key (Optional)'}
             </button>
-          ))}
-        </div>
+          </div>
 
-        {turns.length > 0 && (
-          <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-            {turns.map((t, i) => (
-              <div
-                key={i}
-                style={{
-                  padding: 14,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-paper)',
-                  border: '1px solid var(--border-hairline)',
-                }}
+          {showKeyBox && (
+            <div className="no-print mt-3 p-3 rounded-3 bg-muted-warm border">
+              <label
+                className="form-label-caps d-block"
+                htmlFor="geminiSessionKey"
               >
-                <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>
-                  You: {t.user}
-                </div>
-                <p style={{ margin: '7px 0', fontSize: 14, color: 'var(--text-primary)' }}>
-                  {t.reply.answer}
-                </p>
-                {t.reply.keyTakeaways.length > 0 && (
-                  <ul
-                    style={{
-                      margin: '6px 0',
-                      paddingLeft: 18,
-                      fontSize: 12.5,
-                      color: 'var(--text-secondary)',
-                    }}
+                Optional In-Session Gemini API Key (kept in memory only)
+              </label>
+              <div className="input-group input-group-sm">
+                <input
+                  id="geminiSessionKey"
+                  type="password"
+                  className="form-control mono"
+                  placeholder="AIza..."
+                  value={sessionGeminiKey}
+                  onChange={(e) => onSessionKeyChange(e.target.value)}
+                />
+                {sessionGeminiKey && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => onSessionKeyChange('')}
                   >
-                    {t.reply.keyTakeaways.map((pt) => (
-                      <li key={pt}>{pt}</li>
-                    ))}
-                  </ul>
+                    Clear
+                  </button>
                 )}
-                <div
-                  className="mono"
-                  style={{
-                    marginTop: 8,
-                    fontSize: 12,
-                    color: 'var(--accent-pine)',
-                    fontWeight: 600,
-                  }}
-                >
-                  {t.reply.quantifiedImpact}
+              </div>
+              <div className="form-text">
+                Sent only via request header <code>x-gemini-api-key</code> to power Gemini 2.5 Flash structured synthesis; never written to disk.
+              </div>
+            </div>
+          )}
+
+          <h2 className="h3 mt-3 mb-2">{synthesis.headline}</h2>
+          <p className="mb-0 text-body">{synthesis.situationDiagnosis}</p>
+
+          <div
+            className="mt-3 p-3 bg-pine-soft rounded-end-3 small text-body"
+            style={{ borderLeft: '3px solid var(--accent-pine)' }}
+          >
+            <strong>Why Your Choices Matter: </strong>
+            {synthesis.impactNarrative}
+          </div>
+
+          <h3 className="h4 mt-4 mb-2">
+            Today’s Low-Emission &amp; Clean-Air Routine
+          </h3>
+          <div className="row g-2">
+            {synthesis.dailySchedule.map((slot) => (
+              <div key={slot.windowLabel} className="col-12 col-md-6">
+                <div className="p-3 rounded-3 border bg-paper-soft h-100">
+                  <div className="d-flex justify-content-between align-items-center gap-2">
+                    <span className="mono small fw-semibold text-body-secondary d-inline-flex align-items-center gap-1">
+                      <Clock size={12} /> {slot.windowLabel}
+                    </span>
+                    <span
+                      className={`badge rounded-pill ${
+                        slot.priority === 'critical'
+                          ? 'bg-terracotta-soft text-terracotta'
+                          : slot.priority === 'recommended'
+                            ? 'bg-pine-soft text-pine'
+                            : 'bg-muted-warm text-body-secondary'
+                      }`}
+                      style={{ fontSize: '0.68rem' }}
+                    >
+                      {slot.priority}
+                    </span>
+                  </div>
+                  <div className="fw-bold mt-2 small">{slot.title}</div>
+                  <p className="mb-0 mt-1 small text-body-secondary">
+                    {slot.rationale}
+                  </p>
                 </div>
               </div>
             ))}
           </div>
-        )}
+        </div>
+      </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void askQuestion(question);
-          }}
-          style={{ display: 'flex', gap: 8, marginTop: 14 }}
-        >
-          <input
-            type="text"
-            className="input"
-            placeholder="Ask e.g. 'My toddler has wheezing—what CADR or routine changes first?'"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            aria-label="Ask HazeLine assistant"
-          />
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={loading || !question.trim()}
+      {/* Interactive Grounded Q&A */}
+      <div className="card no-print">
+        <div className="card-body p-3 p-md-4">
+          <div className="d-flex align-items-center gap-2">
+            <MessageSquareText size={18} className="text-pine" />
+            <h3 className="h4 mb-0">
+              Ask HazeLine About Your Home, Commute &amp; Smog Readings
+            </h3>
+          </div>
+
+          <div className="d-flex flex-wrap gap-2 mt-3">
+            {SUGGESTED_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="btn btn-outline-secondary btn-sm rounded-pill"
+                style={{ fontSize: '0.76rem' }}
+                onClick={() => void askQuestion(q)}
+                disabled={loading}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
+          {turns.length > 0 && (
+            <div className="d-grid gap-2 mt-3">
+              {turns.map((t, i) => (
+                <div
+                  key={i}
+                  className="p-3 rounded-3 border bg-paper-soft"
+                >
+                  <div className="fw-bold small">You: {t.user}</div>
+                  <p className="my-2 small text-body">{t.reply.answer}</p>
+                  {t.reply.keyTakeaways.length > 0 && (
+                    <ul className="small text-body-secondary ps-3 my-1">
+                      {t.reply.keyTakeaways.map((pt) => (
+                        <li key={pt}>{pt}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="mono small text-pine fw-semibold mt-2">
+                    {t.reply.quantifiedImpact}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void askQuestion(question);
+            }}
+            className="input-group mt-3"
           >
-            <Send size={14} />
-            {loading ? 'Analyzing...' : 'Ask'}
-          </button>
-        </form>
+            <input
+              type="text"
+              className="form-control"
+              placeholder="Ask e.g. 'My toddler has wheezing—what CADR or routine changes first?'"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              aria-label="Ask HazeLine assistant"
+            />
+            <button
+              type="submit"
+              className="btn btn-dark d-inline-flex align-items-center gap-1"
+              disabled={loading || !question.trim()}
+            >
+              <Send size={14} />
+              {loading ? 'Analyzing...' : 'Ask'}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
 };
-

@@ -8,155 +8,87 @@ interface ImpactLedgerBarProps {
 
 export const ImpactLedgerBar: React.FC<ImpactLedgerBarProps> = ({ ledger }) => {
   return (
-    <section className="card" style={{ padding: '16px 20px', marginTop: 18 }}>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 12,
-        }}
-      >
-        <div>
-          <span
-            style={{
-              fontSize: 11.5,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.08em',
-              color: 'var(--text-muted)',
-            }}
-          >
-            Direct Choice Impact Ledger
-          </span>
-          <h3 style={{ fontSize: 19, marginTop: 2 }}>
-            Cumulative Effect of Your {ledger.adoptedCount} Active Choice
-            {ledger.adoptedCount === 1 ? '' : 's'}
-          </h3>
-        </div>
-        {ledger.upfrontInvestmentUsd > 0 && (
-          <div className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            Est. setup cost: <strong>${ledger.upfrontInvestmentUsd}</strong> · Net savings:{' '}
-            <strong>${ledger.monthlyNetSavingsUsd}/mo</strong>
+    <section className="card mt-3">
+      <div className="card-body p-3 p-md-4">
+        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <div
+              className="text-uppercase fw-bold text-body-secondary"
+              style={{ fontSize: '0.7rem', letterSpacing: '0.08em' }}
+            >
+              Direct Choice Impact Ledger
+            </div>
+            <h3 className="h4 mt-1 mb-0">
+              Cumulative Effect of Your {ledger.adoptedCount} Active Choice
+              {ledger.adoptedCount === 1 ? '' : 's'}
+            </h3>
           </div>
-        )}
-      </div>
-
-      <div className="grid-4">
-        <div
-          style={{
-            padding: 12,
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--accent-pine-soft)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: 'var(--accent-pine)',
-            }}
-          >
-            <TrendingDown size={14} /> PERSONAL INDOOR DROP
-          </div>
-          <div
-            className="mono"
-            style={{ fontSize: 22, fontWeight: 700, color: 'var(--accent-pine)', marginTop: 4 }}
-          >
-            -{ledger.personalPm25AvoidedUg} µg/m³
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            ≈ {ledger.cigarettesAvoidedPerWeek} cig-eq/week avoided
-          </div>
+          {ledger.upfrontInvestmentUsd > 0 && (
+            <div className="mono small text-body-secondary">
+              Est. setup cost: <strong>${ledger.upfrontInvestmentUsd}</strong> ·
+              Net savings: <strong>${ledger.monthlyNetSavingsUsd}/mo</strong>
+            </div>
+          )}
         </div>
 
-        <div
-          style={{
-            padding: 12,
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-surface-muted)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Users size={14} /> STREET SMOG PREVENTED
+        <div className="row g-3">
+          <div className="col-12 col-sm-6 col-xl-3">
+            <div className="p-3 rounded-3 bg-pine-soft h-100">
+              <div className="d-flex align-items-center gap-1 fw-bold text-pine form-label-caps mb-1">
+                <TrendingDown size={14} /> Personal Indoor Drop
+              </div>
+              <div className="mono fw-bold text-pine" style={{ fontSize: '1.38rem' }}>
+                -{ledger.personalPm25AvoidedUg} µg/m³
+              </div>
+              <div className="small text-body-secondary">
+                ≈ {ledger.cigarettesAvoidedPerWeek} cig-eq/week avoided
+              </div>
+            </div>
           </div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {ledger.neighborhoodPm25AvoidedGWeek} g/wk
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Direct primary PM₂.₅ kept out of airshed
-          </div>
-        </div>
 
-        <div
-          style={{
-            padding: 12,
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-surface-muted)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Trees size={14} /> CLIMATE CO-BENEFIT
+          <div className="col-12 col-sm-6 col-xl-3">
+            <div className="p-3 rounded-3 bg-muted-warm h-100">
+              <div className="d-flex align-items-center gap-1 fw-bold form-label-caps mb-1">
+                <Users size={14} /> Street Smog Prevented
+              </div>
+              <div className="mono fw-bold" style={{ fontSize: '1.38rem' }}>
+                {ledger.neighborhoodPm25AvoidedGWeek} g/wk
+              </div>
+              <div className="small text-body-secondary">
+                Direct primary PM₂.₅ kept out of airshed
+              </div>
+            </div>
           </div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {ledger.co2eAvoidedKgMonth} kg/mo
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            CO₂e cut ≈ {ledger.annualTreesEquivalent} mature trees/yr
-          </div>
-        </div>
 
-        <div
-          style={{
-            padding: 12,
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-surface-muted)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Coins size={14} /> HOUSEHOLD BUDGET
+          <div className="col-12 col-sm-6 col-xl-3">
+            <div className="p-3 rounded-3 bg-muted-warm h-100">
+              <div className="d-flex align-items-center gap-1 fw-bold form-label-caps mb-1">
+                <Trees size={14} /> Climate Co-Benefit
+              </div>
+              <div className="mono fw-bold" style={{ fontSize: '1.38rem' }}>
+                {ledger.co2eAvoidedKgMonth} kg/mo
+              </div>
+              <div className="small text-body-secondary">
+                CO₂e cut ≈ {ledger.annualTreesEquivalent} mature trees/yr
+              </div>
+            </div>
           </div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            +${ledger.monthlyNetSavingsUsd}/mo
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            Fuel &amp; efficiency savings estimate
+
+          <div className="col-12 col-sm-6 col-xl-3">
+            <div className="p-3 rounded-3 bg-muted-warm h-100">
+              <div className="d-flex align-items-center gap-1 fw-bold form-label-caps mb-1">
+                <Coins size={14} /> Household Budget
+              </div>
+              <div className="mono fw-bold" style={{ fontSize: '1.38rem' }}>
+                +${ledger.monthlyNetSavingsUsd}/mo
+              </div>
+              <div className="small text-body-secondary">
+                Fuel &amp; efficiency savings estimate
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </section>
   );
 };
-

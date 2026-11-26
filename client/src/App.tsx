@@ -88,13 +88,11 @@ export const App: React.FC = () => {
     void loadAirQuality(location);
   }, [location]);
 
-  // Compute immediate physics audit locally so toggles feel instantaneous
   const localComputed = useMemo(() => {
     if (!snapshot) return null;
     return buildRecommendationsAndLedger(profile, snapshot, adoptedActionIds);
   }, [profile, snapshot, adoptedActionIds]);
 
-  // Sync GenAI plan synthesis whenever location, profile, or adopted actions change
   useEffect(() => {
     if (!snapshot) return;
     let cancelled = false;
@@ -125,7 +123,8 @@ export const App: React.FC = () => {
 
   const effectiveAudit = localComputed?.audit ?? plan?.audit;
   const effectiveLedger = localComputed?.ledger ?? plan?.ledger;
-  const effectiveRecs = localComputed?.recommendations ?? plan?.recommendations ?? [];
+  const effectiveRecs =
+    localComputed?.recommendations ?? plan?.recommendations ?? [];
   const activityVerdicts = useMemo(() => {
     if (!snapshot || !effectiveAudit) return [];
     return evaluateActivityVerdicts(
@@ -137,38 +136,43 @@ export const App: React.FC = () => {
 
   return (
     <div>
-      <header className="masthead no-print">
-        <div className="container masthead-inner">
-          <div className="brand-mark">
-            <span className="brand-title">HazeLine</span>
-            <span className="brand-kicker">
-              Winter Smog &amp; Household Clean-Air Observatory
-            </span>
-          </div>
+      <header className="masthead sticky-top no-print">
+        <div className="container-xl py-2 py-md-3">
+          <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
+            <div className="d-flex align-items-baseline gap-2 flex-wrap">
+              <span className="brand-title">HazeLine</span>
+              <span className="brand-kicker d-none d-sm-inline">
+                Winter Smog &amp; Household Clean-Air Observatory
+              </span>
+            </div>
 
-          <nav className="nav-tabs" aria-label="Primary sections">
-            {(
-              [
-                ['briefing', 'Daily Briefing & AI'],
-                ['indoor', 'Indoor Air Lab'],
-                ['actions', 'Choices & Alternatives'],
-                ['community', 'Community Bulletin'],
-              ] as Array<[WorkspaceTab, string]>
-            ).map(([tabKey, label]) => (
-              <button
-                key={tabKey}
-                type="button"
-                className={`nav-tab ${activeTab === tabKey ? 'active' : ''}`}
-                onClick={() => setActiveTab(tabKey)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+            <nav aria-label="Primary sections">
+              <ul className="nav nav-pills nav-pills-scroll gap-1 mb-0">
+                {(
+                  [
+                    ['briefing', 'Daily Briefing & AI'],
+                    ['indoor', 'Indoor Air Lab'],
+                    ['actions', 'Choices & Alternatives'],
+                    ['community', 'Community Bulletin'],
+                  ] as Array<[WorkspaceTab, string]>
+                ).map(([tabKey, label]) => (
+                  <li key={tabKey} className="nav-item">
+                    <button
+                      type="button"
+                      className={`nav-link ${activeTab === tabKey ? 'active' : ''}`}
+                      onClick={() => setActiveTab(tabKey)}
+                    >
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
         </div>
       </header>
 
-      <main className="container" style={{ paddingBottom: 56 }}>
+      <main className="container-xl pb-5">
         <LocationBar
           currentLocation={location}
           presets={presets}
@@ -178,24 +182,14 @@ export const App: React.FC = () => {
         />
 
         {errorMsg && (
-          <div
-            className="card"
-            style={{
-              marginTop: 16,
-              padding: 16,
-              borderColor: 'var(--accent-terracotta)',
-              background: 'var(--accent-terracotta-soft)',
-              color: 'var(--accent-terracotta)',
-              fontWeight: 600,
-            }}
-          >
+          <div className="alert alert-danger mt-3 fw-semibold" role="alert">
             {errorMsg}
           </div>
         )}
 
         {!snapshot || !effectiveAudit || !effectiveLedger ? (
-          <div className="card" style={{ marginTop: 22, padding: 36, textAlign: 'center' }}>
-            <div style={{ fontSize: 18, fontFamily: 'var(--font-display)' }}>
+          <div className="card mt-4">
+            <div className="card-body p-5 text-center font-display fs-5">
               Reading atmospheric boundary-layer &amp; PM₂.₅ telemetry for{' '}
               {location.name}...
             </div>
@@ -205,15 +199,16 @@ export const App: React.FC = () => {
             <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
             <ImpactLedgerBar ledger={effectiveLedger} />
 
-            {/* Mobile drawer toggle so phone users see charts & AI before form fields */}
-            <div className="mobile-profile-bar no-print">
-              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            {/* Mobile/tablet drawer button so smaller screens see decisions & charts first */}
+            <div className="d-flex d-lg-none justify-content-between align-items-center gap-2 mt-3 no-print">
+              <div className="small text-body-secondary">
                 Profile: <strong>{profile.householdSize} people</strong> ·{' '}
-                {profile.housingSeal} home · {profile.cookingFuel.replace(/_/g, '/')}
+                {profile.housingSeal} home ·{' '}
+                {profile.cookingFuel.replace(/_/g, '/')}
               </div>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-outline-secondary btn-sm bg-white d-inline-flex align-items-center gap-1"
                 onClick={() => setMobileProfileOpen((v) => !v)}
               >
                 <SlidersHorizontal size={14} />
@@ -221,14 +216,18 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            <div className="workspace-split" style={{ marginTop: 18 }}>
+            <div className="row g-3 g-lg-4 mt-1 align-items-start">
               <div
-                className={`sidebar-desktop ${mobileProfileOpen ? '' : 'sidebar-collapsed-mobile'}`}
+                className={`col-12 col-lg-4 col-xl-3 ${
+                  mobileProfileOpen ? 'd-block' : 'd-none d-lg-block'
+                }`}
               >
-                <HouseholdProfileForm profile={profile} onChange={setProfile} />
+                <div className="sticky-sidebar">
+                  <HouseholdProfileForm profile={profile} onChange={setProfile} />
+                </div>
               </div>
 
-              <div style={{ display: 'grid', gap: 18 }}>
+              <div className="col-12 col-lg-8 col-xl-9 d-grid gap-3">
                 {activeTab === 'briefing' && (
                   <>
                     <LungDoseAndDecisions
@@ -253,8 +252,10 @@ export const App: React.FC = () => {
                         serverKeyConfigured={serverKeyConfigured}
                       />
                     ) : (
-                      <div className="card" style={{ padding: 22, color: 'var(--text-secondary)' }}>
-                        Synthesizing tailored routine &amp; impact briefing...
+                      <div className="card">
+                        <div className="card-body p-4 text-body-secondary">
+                          Synthesizing tailored routine &amp; impact briefing...
+                        </div>
                       </div>
                     )}
                   </>
@@ -286,8 +287,10 @@ export const App: React.FC = () => {
                       synthesis={plan.synthesis}
                     />
                   ) : (
-                    <div className="card" style={{ padding: 22, color: 'var(--text-secondary)' }}>
-                      Preparing printable neighborhood clean-air bulletin...
+                    <div className="card">
+                      <div className="card-body p-4 text-body-secondary">
+                        Preparing printable neighborhood clean-air bulletin...
+                      </div>
                     </div>
                   ))}
               </div>
