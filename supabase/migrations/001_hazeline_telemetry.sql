@@ -51,3 +51,22 @@ CREATE TABLE IF NOT EXISTS public.hourly_telemetry (
 
 CREATE INDEX IF NOT EXISTS idx_hourly_telemetry_city_date
   ON public.hourly_telemetry (city_key, date DESC);
+
+-- Enable Row-Level Security (RLS) on exposed public tables
+ALTER TABLE public.daily_weather_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hourly_telemetry ENABLE ROW LEVEL SECURITY;
+
+-- Allow read-only access for public/client keys; writes use the backend service_role key
+DROP POLICY IF EXISTS "Public read daily weather history" ON public.daily_weather_history;
+CREATE POLICY "Public read daily weather history"
+  ON public.daily_weather_history
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Public read hourly telemetry" ON public.hourly_telemetry;
+CREATE POLICY "Public read hourly telemetry"
+  ON public.hourly_telemetry
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
