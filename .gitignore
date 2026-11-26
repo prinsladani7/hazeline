@@ -10,8 +10,9 @@ coverage/
 .env.local
 .env.*.local
 
-# Local fallback database
+# Local fallback database & Supabase CLI temp
 data/
+supabase/.temp/
 
 # OS & editor files
 .DS_Store
