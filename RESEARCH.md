@@ -79,3 +79,4 @@ During sealed winter days, unvented cooking generates severe indoor spikes:
 1. **Open-Meteo Air Quality API** (`https://air-quality-api.open-meteo.com/v1/air-quality`): No API key required; global hourly forecasts and current estimates for `pm2_5`, `pm10`, `nitrogen_dioxide`, `ozone`, `carbon_monoxide`, `us_aqi`, `european_aqi`.
 2. **Open-Meteo Weather Forecast API** (`https://api.open-meteo.com/v1/forecast`): Provides `temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, and **`boundary_layer_height`**—essential for computing thermal inversion trapping and identifying the afternoon ventilation window.
 3. **Open-Meteo Geocoding API** (`https://geocoding-api.open-meteo.com/v1/search`): Global city/town resolution with coordinates, elevation, and country/admin context.
+

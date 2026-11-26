@@ -12,3 +12,4 @@ export const serverConfig = {
     Number(process.env.AIR_QUALITY_CACHE_TTL ?? 600),
   ),
 };
+

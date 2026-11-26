@@ -285,3 +285,4 @@ export const IndoorAirLab: React.FC<IndoorAirLabProps> = ({
     </div>
   );
 };
+

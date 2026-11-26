@@ -40,3 +40,4 @@ export class TtlCache<T> {
     this.store.clear();
   }
 }
+

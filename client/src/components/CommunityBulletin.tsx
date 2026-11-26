@@ -151,3 +151,4 @@ export const CommunityBulletin: React.FC<CommunityBulletinProps> = ({
     </div>
   );
 };
+

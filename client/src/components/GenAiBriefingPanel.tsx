@@ -337,3 +337,4 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
     </div>
   );
 };
+

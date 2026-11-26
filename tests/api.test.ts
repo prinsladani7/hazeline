@@ -79,3 +79,4 @@ describe('HazeLine Express API endpoints', () => {
     expect(typeof res.body.quantifiedImpact).toBe('string');
   });
 });
+

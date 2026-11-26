@@ -112,3 +112,4 @@ export async function sendAssistantChatApi(params: {
   }
   return res.json() as Promise<AssistantChatResponse>;
 }
+

@@ -71,3 +71,4 @@ describe('EPA 2024 PM2.5 classification & inversion analysis', () => {
     expect(ventilationWindows[0]?.rating).toBe('avoid');
   });
 });
+

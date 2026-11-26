@@ -159,3 +159,4 @@ export const ImpactLedgerBar: React.FC<ImpactLedgerBarProps> = ({ ledger }) => {
     </section>
   );
 };
+

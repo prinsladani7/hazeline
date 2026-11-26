@@ -187,3 +187,4 @@ export const LocationBar: React.FC<LocationBarProps> = ({
     </div>
   );
 };
+

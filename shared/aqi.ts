@@ -259,3 +259,4 @@ export function analyzeVentilationWindows(hourly: HourlyPoint[]): {
     ventilationWindows: windows.slice(0, 2),
   };
 }
+

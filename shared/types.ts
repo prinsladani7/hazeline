@@ -207,3 +207,4 @@ export interface AssistantChatResponse {
   keyTakeaways: string[];
   quantifiedImpact: string;
 }
+

@@ -296,3 +296,4 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
     </section>
   );
 };
+

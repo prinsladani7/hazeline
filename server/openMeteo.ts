@@ -377,3 +377,4 @@ export async function fetchAirQualitySnapshot(
     return buildFallbackSnapshot(location);
   }
 }
+

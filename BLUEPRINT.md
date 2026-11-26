@@ -113,3 +113,4 @@ Accepts `{ question, location, profile, adoptedActionIds, history }` and returns
 5. **Part 5:** Household Profile Builder & Interactive Indoor Air Quality Lab
 6. **Part 6:** GenAI Routine Planner, Sustainable Alternatives Matrix, Impact Ledger & Print Bulletin
 7. **Part 7:** Comprehensive Test Suite, Bug Fixes, Dockerization & Deployment Verification
+
