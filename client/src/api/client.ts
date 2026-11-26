@@ -5,6 +5,8 @@ import type {
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
+  ReverseLocationResult,
+  WeatherTimeline,
 } from '@shared/types';
 
 export interface HealthResponse {
@@ -50,6 +52,31 @@ export async function searchLocationsApi(
   if (!res.ok) throw new Error('Location search failed');
   const data = (await res.json()) as { locations: LocationTarget[] };
   return data.locations;
+}
+
+export async function reverseLocateApi(
+  lat: number,
+  lon: number,
+): Promise<ReverseLocationResult> {
+  const res = await fetch(
+    `/api/locations/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+  );
+  if (!res.ok) throw new Error('Reverse location failed');
+  return res.json() as Promise<ReverseLocationResult>;
+}
+
+export async function fetchTimelineApi(
+  loc: LocationTarget,
+): Promise<WeatherTimeline> {
+  const params = new URLSearchParams({
+    lat: String(loc.latitude),
+    lon: String(loc.longitude),
+    name: loc.name,
+  });
+  if (loc.admin1) params.set('admin1', loc.admin1);
+  const res = await fetch(`/api/timeline?${params.toString()}`);
+  if (!res.ok) throw new Error('Failed to load past & next week timeline');
+  return res.json() as Promise<WeatherTimeline>;
 }
 
 export async function fetchAirQualityApi(

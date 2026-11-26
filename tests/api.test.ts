@@ -14,11 +14,41 @@ describe('HazeLine Express API endpoints', () => {
     expect(res.body.genai.supportsSessionKeyHeader).toBe(true);
   });
 
-  it('GET /api/locations/presets returns winter smog watchlist', async () => {
+  it('GET /api/locations/presets returns Indian winter smog watchlist only', async () => {
     const res = await request(app).get('/api/locations/presets');
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.locations)).toBe(true);
-    expect(res.body.locations.length).toBeGreaterThanOrEqual(5);
+    expect(res.body.locations.length).toBeGreaterThanOrEqual(8);
+    expect(
+      res.body.locations.every((loc: { country: string }) => loc.country === 'India'),
+    ).toBe(true);
+  });
+
+  it('GET /api/locations/reverse matches Indian coordinates and guards outside India', async () => {
+    const ahmedabad = await request(app).get(
+      '/api/locations/reverse?lat=23.0225&lon=72.5714',
+    );
+    expect(ahmedabad.status).toBe(200);
+    expect(ahmedabad.body.insideIndia).toBe(true);
+    expect(ahmedabad.body.location.country).toBe('India');
+
+    const outside = await request(app).get(
+      '/api/locations/reverse?lat=51.5072&lon=-0.1276',
+    );
+    expect(outside.status).toBe(200);
+    expect(outside.body.insideIndia).toBe(false);
+    expect(outside.body.location.name).toBe('New Delhi');
+  });
+
+  it('GET /api/timeline returns past 7 days, past 30 days, and next 7 days forecast', async () => {
+    const res = await request(app).get(
+      '/api/timeline?lat=28.6139&lon=77.209&name=New%20Delhi',
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.past7Days.length).toBe(7);
+    expect(res.body.past30Days.length).toBeGreaterThanOrEqual(28);
+    expect(res.body.next7Days.length).toBe(7);
+    expect(res.body.nextWeekOutlook.headline).toBeTruthy();
   });
 
   it('GET /api/air-quality validates coordinates and returns snapshot', async () => {

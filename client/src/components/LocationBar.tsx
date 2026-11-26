@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MapPin, Search, RefreshCw } from 'lucide-react';
+import { MapPin, Search, RefreshCw, LocateFixed } from 'lucide-react';
 import type { LocationTarget } from '@shared/types';
 import { searchLocationsApi } from '../api/client';
 
@@ -8,7 +8,10 @@ interface LocationBarProps {
   presets: LocationTarget[];
   onSelectLocation: (loc: LocationTarget) => void;
   onRefresh: () => void;
+  onDetectLocation: () => void;
   isLoading: boolean;
+  detectingLocation: boolean;
+  geoStatusNote: string | null;
 }
 
 export const LocationBar: React.FC<LocationBarProps> = ({
@@ -16,7 +19,10 @@ export const LocationBar: React.FC<LocationBarProps> = ({
   presets,
   onSelectLocation,
   onRefresh,
+  onDetectLocation,
   isLoading,
+  detectingLocation,
+  geoStatusNote,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LocationTarget[]>([]);
@@ -39,47 +45,67 @@ export const LocationBar: React.FC<LocationBarProps> = ({
       <div className="card-body py-3 px-3 px-md-4">
         <div className="row g-3 align-items-center justify-content-between">
           <div className="col-12 col-lg-5 d-flex align-items-center gap-2">
-            <MapPin size={18} className="text-terracotta flex-shrink-0" />
+            <span className="icon-tile bg-terracotta-soft text-terracotta">
+              <MapPin size={18} />
+            </span>
             <div>
-              <div className="fw-bold" style={{ fontSize: '0.96rem' }}>
-                {currentLocation.name}
-                {currentLocation.admin1 ? `, ${currentLocation.admin1}` : ''},{' '}
-                {currentLocation.country}
+              <div className="fw-bold" style={{ fontSize: '0.98rem' }}>
+                🇮🇳 {currentLocation.name}
+                {currentLocation.admin1 ? `, ${currentLocation.admin1}` : ''}
               </div>
               <div className="mono text-body-secondary" style={{ fontSize: '0.73rem' }}>
                 {currentLocation.latitude.toFixed(3)}°N,{' '}
-                {currentLocation.longitude.toFixed(3)}°E
+                {currentLocation.longitude.toFixed(3)}°E · India
               </div>
+              {geoStatusNote && (
+                <div className="small text-pine fw-semibold mt-1" style={{ fontSize: '0.74rem' }}>
+                  {geoStatusNote}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="col-12 col-lg-7">
-            <form onSubmit={handleSearch} className="d-flex gap-2 justify-content-lg-end">
-              <div className="input-group" style={{ maxWidth: 420 }}>
+            <form
+              onSubmit={handleSearch}
+              className="d-flex flex-wrap gap-2 justify-content-lg-end"
+            >
+              <button
+                type="button"
+                className="btn btn-outline-pine btn-sm d-inline-flex align-items-center gap-1"
+                onClick={onDetectLocation}
+                disabled={detectingLocation}
+              >
+                <LocateFixed size={14} />
+                {detectingLocation ? 'Detecting...' : 'Use My City'}
+              </button>
+
+              <div className="input-group input-group-sm" style={{ maxWidth: 360 }}>
                 <input
                   type="text"
-                  className="form-control form-control-sm"
-                  placeholder="Search any city or town (e.g. Delhi, Milan, Salt Lake)..."
+                  className="form-control"
+                  placeholder="Search Indian city (Delhi, Surat, Pune...)"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  aria-label="Search city"
+                  aria-label="Search Indian city"
                 />
                 <button
                   type="submit"
-                  className="btn btn-dark btn-sm d-inline-flex align-items-center gap-1"
+                  className="btn btn-dark d-inline-flex align-items-center gap-1"
                   disabled={searching}
                 >
                   <Search size={14} />
                   {searching ? 'Finding...' : 'Search'}
                 </button>
               </div>
+
               <button
                 type="button"
                 className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center"
                 onClick={onRefresh}
                 disabled={isLoading}
-                title="Refresh air quality telemetry"
-                aria-label="Refresh air quality telemetry"
+                title="Refresh telemetry"
+                aria-label="Refresh telemetry"
               >
                 <RefreshCw size={14} />
               </button>
@@ -89,7 +115,9 @@ export const LocationBar: React.FC<LocationBarProps> = ({
 
         {results.length > 0 && (
           <div className="mt-2 pt-2 border-top d-flex flex-wrap gap-2 align-items-center">
-            <span className="text-body-secondary small fw-semibold">Matches:</span>
+            <span className="text-body-secondary small fw-semibold">
+              Indian Cities Found:
+            </span>
             {results.map((loc) => (
               <button
                 key={`${loc.name}-${loc.latitude}-${loc.longitude}`}
@@ -103,7 +131,7 @@ export const LocationBar: React.FC<LocationBarProps> = ({
                 }}
               >
                 {loc.name}
-                {loc.admin1 ? `, ${loc.admin1}` : ''} ({loc.country})
+                {loc.admin1 ? `, ${loc.admin1}` : ''}
               </button>
             ))}
           </div>
@@ -114,15 +142,15 @@ export const LocationBar: React.FC<LocationBarProps> = ({
             className="text-uppercase fw-bold text-body-secondary"
             style={{ fontSize: '0.7rem', letterSpacing: '0.06em' }}
           >
-            Winter Smog Watchlist:
+            🇮🇳 Indian Cities Watchlist:
           </span>
           {presets.map((preset) => {
             const active =
               preset.name === currentLocation.name &&
-              preset.country === currentLocation.country;
+              preset.admin1 === currentLocation.admin1;
             return (
               <button
-                key={`${preset.name}-${preset.country}`}
+                key={`${preset.name}-${preset.latitude}`}
                 type="button"
                 onClick={() => onSelectLocation(preset)}
                 className={`btn btn-sm rounded-pill py-1 px-3 ${

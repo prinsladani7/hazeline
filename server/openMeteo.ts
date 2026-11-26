@@ -1,7 +1,10 @@
 import type {
   AirQualitySnapshot,
+  DailyWeatherPoint,
   HourlyPoint,
   LocationTarget,
+  ReverseLocationResult,
+  WeatherTimeline,
 } from '../shared/types.js';
 import {
   analyzeVentilationWindows,
@@ -11,70 +14,22 @@ import {
 } from '../shared/aqi.js';
 import { serverConfig } from './config.js';
 import { TtlCache } from './cache.js';
+import {
+  findNearestIndianCity,
+  INDIA_EXTENDED_CITIES,
+  INDIA_WATCHLIST_CITIES,
+  isWithinIndiaBounds,
+} from './indiaCities.js';
 
-export const WINTER_SMOG_PRESETS: LocationTarget[] = [
-  {
-    name: 'New Delhi',
-    country: 'India',
-    admin1: 'Delhi',
-    latitude: 28.6139,
-    longitude: 77.209,
-    timezone: 'Asia/Kolkata',
-  },
-  {
-    name: 'Lahore',
-    country: 'Pakistan',
-    admin1: 'Punjab',
-    latitude: 31.5497,
-    longitude: 74.3436,
-    timezone: 'Asia/Karachi',
-  },
-  {
-    name: 'Salt Lake City',
-    country: 'United States',
-    admin1: 'Utah',
-    latitude: 40.7608,
-    longitude: -111.891,
-    timezone: 'America/Denver',
-  },
-  {
-    name: 'Milan',
-    country: 'Italy',
-    admin1: 'Lombardy',
-    latitude: 45.4642,
-    longitude: 9.19,
-    timezone: 'Europe/Rome',
-  },
-  {
-    name: 'Krakow',
-    country: 'Poland',
-    admin1: 'Lesser Poland',
-    latitude: 50.0647,
-    longitude: 19.945,
-    timezone: 'Europe/Warsaw',
-  },
-  {
-    name: 'Ulaanbaatar',
-    country: 'Mongolia',
-    admin1: 'Ulaanbaatar',
-    latitude: 47.9077,
-    longitude: 106.8832,
-    timezone: 'Asia/Ulaanbaatar',
-  },
-  {
-    name: 'Fairbanks',
-    country: 'United States',
-    admin1: 'Alaska',
-    latitude: 64.8378,
-    longitude: -147.7164,
-    timezone: 'America/Anchorage',
-  },
-];
+export const WINTER_SMOG_PRESETS: LocationTarget[] = INDIA_WATCHLIST_CITIES;
 
 const locationCache = new TtlCache<LocationTarget[]>(
   serverConfig.cacheTtlSeconds,
 );
 const snapshotCache = new TtlCache<AirQualitySnapshot>(
+  serverConfig.cacheTtlSeconds,
+);
+const timelineCache = new TtlCache<WeatherTimeline>(
   serverConfig.cacheTtlSeconds,
 );
 
@@ -117,14 +72,15 @@ export async function searchLocations(query: string): Promise<LocationTarget[]> 
   const trimmed = query.trim();
   if (!trimmed) return WINTER_SMOG_PRESETS;
 
-  const cacheKey = trimmed.toLowerCase();
+  const cacheKey = `in:${trimmed.toLowerCase()}`;
   const cached = locationCache.get(cacheKey);
   if (cached) return cached;
 
   const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
   url.searchParams.set('name', trimmed);
-  url.searchParams.set('count', '6');
+  url.searchParams.set('count', '8');
   url.searchParams.set('language', 'en');
+  url.searchParams.set('countryCode', 'IN');
   url.searchParams.set('format', 'json');
 
   try {
@@ -135,11 +91,11 @@ export async function searchLocations(query: string): Promise<LocationTarget[]> 
     const data = (await res.json()) as GeocodingApiResult;
     const mapped: LocationTarget[] = (data.results ?? []).map((item) => ({
       name: item.name,
-      country: item.country ?? 'Unknown',
+      country: 'India',
       admin1: item.admin1,
       latitude: item.latitude,
       longitude: item.longitude,
-      timezone: item.timezone,
+      timezone: item.timezone ?? 'Asia/Kolkata',
     }));
 
     if (mapped.length > 0) {
@@ -147,14 +103,81 @@ export async function searchLocations(query: string): Promise<LocationTarget[]> 
       return mapped;
     }
   } catch {
-    // Fall through to local preset matching
+    // Fall through to local Indian city matching
   }
 
-  return WINTER_SMOG_PRESETS.filter((preset) =>
-    `${preset.name} ${preset.country} ${preset.admin1 ?? ''}`
-      .toLowerCase()
-      .includes(cacheKey),
+  const lower = trimmed.toLowerCase();
+  return INDIA_EXTENDED_CITIES.filter((preset) =>
+    `${preset.name} ${preset.admin1 ?? ''}`.toLowerCase().includes(lower),
   );
+}
+
+export async function reverseIndianLocation(
+  lat: number,
+  lon: number,
+): Promise<ReverseLocationResult> {
+  if (!isWithinIndiaBounds(lat, lon)) {
+    const fallbackCity = INDIA_WATCHLIST_CITIES[0]!;
+    return {
+      location: fallbackCity,
+      insideIndia: false,
+      note: 'Detected coordinates are outside India. HazeLine is focused on Indian cities—showing New Delhi.',
+    };
+  }
+
+  const nearest = findNearestIndianCity(lat, lon);
+
+  try {
+    const revUrl = new URL(
+      'https://api.bigdatacloud.net/data/reverse-geocode-client',
+    );
+    revUrl.searchParams.set('latitude', String(lat));
+    revUrl.searchParams.set('longitude', String(lon));
+    revUrl.searchParams.set('localityLanguage', 'en');
+
+    const res = await fetch(revUrl.toString(), {
+      signal: AbortSignal.timeout(3500),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        city?: string;
+        locality?: string;
+        principalSubdivision?: string;
+        countryCode?: string;
+      };
+      if (json.countryCode === 'IN') {
+        const cityName =
+          json.city?.trim() || json.locality?.trim() || nearest.city.name;
+        return {
+          location: {
+            name: cityName,
+            country: 'India',
+            admin1: json.principalSubdivision || nearest.city.admin1,
+            latitude: lat,
+            longitude: lon,
+            timezone: 'Asia/Kolkata',
+          },
+          insideIndia: true,
+          note: `Auto-detected your browser location: ${cityName}${json.principalSubdivision ? `, ${json.principalSubdivision}` : ''}.`,
+        };
+      }
+    }
+  } catch {
+    // Fall back to nearest major Indian city
+  }
+
+  return {
+    location: {
+      ...nearest.city,
+      latitude: lat,
+      longitude: lon,
+    },
+    insideIndia: true,
+    note:
+      nearest.distanceKm <= 15
+        ? `Auto-detected near ${nearest.city.name}, ${nearest.city.admin1}.`
+        : `Auto-detected coordinates (~${nearest.distanceKm} km from ${nearest.city.name}).`,
+  };
 }
 
 function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
@@ -388,6 +411,294 @@ export async function fetchAirQualitySnapshot(
     return snapshot;
   } catch {
     return buildFallbackSnapshot(location);
+  }
+}
+
+interface DailyForecastApiResult {
+  daily?: {
+    time: string[];
+    temperature_2m_max?: Array<number | null>;
+    temperature_2m_min?: Array<number | null>;
+    precipitation_sum?: Array<number | null>;
+    wind_speed_10m_max?: Array<number | null>;
+  };
+}
+
+function formatDayLabel(dateIso: string, todayIso: string): string {
+  if (dateIso === todayIso) return 'Today';
+  const dt = new Date(`${dateIso}T12:00:00Z`);
+  return dt.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
+function deriveWeatherIcon(
+  rainMm: number,
+  windMaxKmh: number,
+  avgPm25: number | null,
+): DailyWeatherPoint['weatherIcon'] {
+  if (rainMm >= 2) return 'rain';
+  if (avgPm25 !== null && avgPm25 >= 65 && windMaxKmh < 12) return 'smog';
+  if (windMaxKmh >= 18) return 'wind';
+  if (avgPm25 !== null && avgPm25 >= 35) return 'cloud';
+  return 'sun';
+}
+
+function deriveDaySummary(
+  rainMm: number,
+  windMaxKmh: number,
+  avgPm25: number | null,
+): string {
+  if (rainMm >= 2) {
+    return `Rain washout (${rainMm.toFixed(1)} mm) helps scrub smog out of the air.`;
+  }
+  if (avgPm25 !== null && avgPm25 >= 90) {
+    return `Heavy smog trap (${avgPm25} µg/m³) with calm ${windMaxKmh} km/h winds.`;
+  }
+  if (windMaxKmh >= 16) {
+    return `Breezy dispersion (${windMaxKmh} km/h winds) helps clear street haze.`;
+  }
+  if (avgPm25 !== null && avgPm25 <= 25) {
+    return 'Clean winter air — good conditions for outdoor errands.';
+  }
+  return 'Moderate winter haze; afternoon hours remain clearest.';
+}
+
+function buildTimelineSummary(
+  location: LocationTarget,
+  source: 'open-meteo' | 'fallback',
+  allDays: DailyWeatherPoint[],
+): WeatherTimeline {
+  const pastDays = allDays.filter((d) => !d.isFuture && !d.isToday);
+  const past30Days = pastDays.slice(-30);
+  const past7Days = pastDays.slice(-7);
+  const next7Days = allDays.filter((d) => d.isToday || d.isFuture).slice(0, 7);
+
+  const monthPmValues = past30Days
+    .map((d) => d.avgPm25)
+    .filter((v): v is number => v !== null);
+  const avgPm25 =
+    monthPmValues.length > 0
+      ? Math.round(
+          (monthPmValues.reduce((a, b) => a + b, 0) / monthPmValues.length) *
+            10,
+        ) / 10
+      : 0;
+
+  const avgTempC =
+    past30Days.length > 0
+      ? Math.round(
+          (past30Days.reduce(
+            (s, d) => s + (d.tempMaxC + d.tempMinC) / 2,
+            0,
+          ) /
+            past30Days.length) *
+            10,
+        ) / 10
+      : 20;
+
+  const minTempC =
+    past30Days.length > 0
+      ? Math.min(...past30Days.map((d) => d.tempMinC))
+      : 10;
+  const maxTempC =
+    past30Days.length > 0
+      ? Math.max(...past30Days.map((d) => d.tempMaxC))
+      : 28;
+  const totalRainMm =
+    Math.round(past30Days.reduce((s, d) => s + d.rainMm, 0) * 10) / 10;
+  const cleanDaysCount = monthPmValues.filter((v) => v <= 35).length;
+  const badSmogDaysCount = monthPmValues.filter((v) => v > 55).length;
+
+  const scoredFuture = [...next7Days].sort(
+    (a, b) => (a.avgPm25 ?? 50) - (b.avgPm25 ?? 50),
+  );
+  const bestDay = scoredFuture[0] ?? next7Days[0];
+  const worstDay = scoredFuture[scoredFuture.length - 1] ?? next7Days[0];
+  const washoutExpected = next7Days.some((d) => d.rainMm >= 2);
+
+  const headline = washoutExpected
+    ? `Rain washout expected around ${next7Days.find((d) => d.rainMm >= 2)?.label ?? 'next week'} — smog should ease.`
+    : (worstDay?.avgPm25 ?? 0) >= 85
+      ? `Calm winds next week may trap smog around ${worstDay?.label}; plan errands near ${bestDay?.label}.`
+      : `Relatively steady dispersion expected over the next 7 days in ${location.name}.`;
+
+  return {
+    location,
+    source,
+    fetchedAt: new Date().toISOString(),
+    past7Days,
+    past30Days,
+    next7Days,
+    monthStats: {
+      avgTempC,
+      minTempC,
+      maxTempC,
+      totalRainMm,
+      avgPm25,
+      cleanDaysCount,
+      badSmogDaysCount,
+    },
+    nextWeekOutlook: {
+      headline,
+      bestDayLabel: bestDay?.label ?? 'Today',
+      worstDayLabel: worstDay?.label ?? 'Today',
+      washoutExpected,
+    },
+  };
+}
+
+function buildFallbackTimeline(location: LocationTarget): WeatherTimeline {
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const isNorthIndia = location.latitude >= 23.5;
+  const basePm = isNorthIndia ? 115 : 46;
+  const allDays: DailyWeatherPoint[] = [];
+
+  for (let offset = -30; offset <= 6; offset++) {
+    const d = new Date(now.getTime() + offset * 86_400_000);
+    const date = d.toISOString().slice(0, 10);
+    const wave = Math.sin(offset * 0.65);
+    const wind = Math.round((10 + wave * 5) * 10) / 10;
+    const rain = offset === 3 || offset === -12 ? 5.4 : 0;
+    const avgPm = Math.max(
+      14,
+      Math.round((basePm - wave * 28 - (rain > 0 ? 35 : 0)) * 10) / 10,
+    );
+    const cat = classifyPm25(avgPm);
+    const tempMax = Math.round((isNorthIndia ? 23 : 30) + wave * 2.5);
+    const tempMin = Math.round((isNorthIndia ? 10 : 19) + wave * 2.0);
+
+    allDays.push({
+      date,
+      label: formatDayLabel(date, todayIso),
+      isToday: offset === 0,
+      isFuture: offset > 0,
+      tempMaxC: tempMax,
+      tempMinC: tempMin,
+      rainMm: rain,
+      windMaxKmh: wind,
+      avgPm25: avgPm,
+      peakPm25: Math.round(avgPm * 1.3),
+      usAqi: cat.aqi,
+      band: cat.band,
+      color: cat.color,
+      weatherIcon: deriveWeatherIcon(rain, wind, avgPm),
+      summary: deriveDaySummary(rain, wind, avgPm),
+    });
+  }
+
+  return buildTimelineSummary(location, 'fallback', allDays);
+}
+
+export async function fetchWeatherTimeline(
+  location: LocationTarget,
+): Promise<WeatherTimeline> {
+  const key = `tl:${location.latitude.toFixed(2)},${location.longitude.toFixed(2)}`;
+  const cached = timelineCache.get(key);
+  if (cached) return cached;
+
+  const wxUrl = new URL('https://api.open-meteo.com/v1/forecast');
+  wxUrl.searchParams.set('latitude', String(location.latitude));
+  wxUrl.searchParams.set('longitude', String(location.longitude));
+  wxUrl.searchParams.set(
+    'daily',
+    'temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max',
+  );
+  wxUrl.searchParams.set('past_days', '31');
+  wxUrl.searchParams.set('forecast_days', '7');
+  wxUrl.searchParams.set('timezone', 'Asia/Kolkata');
+
+  const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
+  aqUrl.searchParams.set('latitude', String(location.latitude));
+  aqUrl.searchParams.set('longitude', String(location.longitude));
+  aqUrl.searchParams.set('hourly', 'pm2_5,us_aqi');
+  aqUrl.searchParams.set('past_days', '31');
+  aqUrl.searchParams.set('forecast_days', '7');
+  aqUrl.searchParams.set('timezone', 'Asia/Kolkata');
+
+  try {
+    const [wxRes, aqRes] = await Promise.all([
+      fetch(wxUrl.toString(), { signal: AbortSignal.timeout(7000) }),
+      fetch(aqUrl.toString(), { signal: AbortSignal.timeout(7000) }),
+    ]);
+
+    if (!wxRes.ok || !aqRes.ok) {
+      throw new Error(`Open-Meteo timeline HTTP ${wxRes.status}/${aqRes.status}`);
+    }
+
+    const [wxJson, aqJson] = (await Promise.all([
+      wxRes.json(),
+      aqRes.json(),
+    ])) as [DailyForecastApiResult, AirQualityApiResult];
+
+    const daily = wxJson.daily;
+    if (!daily?.time?.length) {
+      throw new Error('Missing daily forecast arrays');
+    }
+
+    // Aggregate hourly PM2.5 into daily avg/peak per YYYY-MM-DD
+    const pmByDay = new Map<string, number[]>();
+    const aqTimes = aqJson.hourly?.time ?? [];
+    const aqPm = aqJson.hourly?.pm2_5 ?? [];
+    aqTimes.forEach((iso, idx) => {
+      const val = aqPm[idx];
+      if (typeof val !== 'number' || !Number.isFinite(val)) return;
+      const dayKey = iso.slice(0, 10);
+      const bucket = pmByDay.get(dayKey);
+      if (bucket) bucket.push(val);
+      else pmByDay.set(dayKey, [val]);
+    });
+
+    const todayIso = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Kolkata',
+    }).format(new Date());
+
+    const allDays: DailyWeatherPoint[] = daily.time.map((date, idx) => {
+      const pmList = pmByDay.get(date) ?? [];
+      const avgPm25 =
+        pmList.length > 0
+          ? Math.round(
+              (pmList.reduce((a, b) => a + b, 0) / pmList.length) * 10,
+            ) / 10
+          : null;
+      const peakPm25 =
+        pmList.length > 0 ? Math.round(Math.max(...pmList) * 10) / 10 : null;
+      const cat = avgPm25 !== null ? classifyPm25(avgPm25) : null;
+
+      const tempMaxC = Math.round((daily.temperature_2m_max?.[idx] ?? 24) * 10) / 10;
+      const tempMinC = Math.round((daily.temperature_2m_min?.[idx] ?? 12) * 10) / 10;
+      const rainMm = Math.round((daily.precipitation_sum?.[idx] ?? 0) * 10) / 10;
+      const windMaxKmh =
+        Math.round((daily.wind_speed_10m_max?.[idx] ?? 8) * 10) / 10;
+
+      return {
+        date,
+        label: formatDayLabel(date, todayIso),
+        isToday: date === todayIso,
+        isFuture: date > todayIso,
+        tempMaxC,
+        tempMinC,
+        rainMm,
+        windMaxKmh,
+        avgPm25,
+        peakPm25,
+        usAqi: cat?.aqi ?? null,
+        band: cat?.band ?? null,
+        color: cat?.color ?? '#64748b',
+        weatherIcon: deriveWeatherIcon(rainMm, windMaxKmh, avgPm25),
+        summary: deriveDaySummary(rainMm, windMaxKmh, avgPm25),
+      };
+    });
+
+    const timeline = buildTimelineSummary(location, 'open-meteo', allDays);
+    timelineCache.set(key, timeline);
+    return timeline;
+  } catch {
+    return buildFallbackTimeline(location);
   }
 }
 

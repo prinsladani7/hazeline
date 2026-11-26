@@ -9,6 +9,8 @@ import {
 } from './genaiService.js';
 import {
   fetchAirQualitySnapshot,
+  fetchWeatherTimeline,
+  reverseIndianLocation,
   searchLocations,
   WINTER_SMOG_PRESETS,
 } from './openMeteo.js';
@@ -108,6 +110,63 @@ export function createApiRouter(): Router {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const locations = await searchLocations(q);
     res.json({ locations });
+  });
+
+  router.get('/locations/reverse', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      res.status(400).json({
+        error: 'Valid numeric lat and lon query params are required.',
+      });
+      return;
+    }
+    const result = await reverseIndianLocation(lat, lon);
+    res.json(result);
+  });
+
+  router.get('/timeline', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      res.status(400).json({
+        error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+      });
+      return;
+    }
+
+    const name =
+      typeof req.query.name === 'string' && req.query.name.trim()
+        ? req.query.name.trim().slice(0, 120)
+        : `City (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+    const admin1 =
+      typeof req.query.admin1 === 'string' && req.query.admin1.trim()
+        ? req.query.admin1.trim().slice(0, 120)
+        : undefined;
+
+    const timeline = await fetchWeatherTimeline({
+      name,
+      country: 'India',
+      admin1,
+      latitude: lat,
+      longitude: lon,
+      timezone: 'Asia/Kolkata',
+    });
+    res.json(timeline);
   });
 
   router.get('/air-quality', async (req, res) => {

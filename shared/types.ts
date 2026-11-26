@@ -245,3 +245,51 @@ export interface AssistantChatResponse {
   quantifiedImpact: string;
 }
 
+export interface DailyWeatherPoint {
+  date: string;
+  label: string;
+  isToday: boolean;
+  isFuture: boolean;
+  tempMaxC: number;
+  tempMinC: number;
+  rainMm: number;
+  windMaxKmh: number;
+  avgPm25: number | null;
+  peakPm25: number | null;
+  usAqi: number | null;
+  band: AqiBand | null;
+  color: string;
+  weatherIcon: 'sun' | 'cloud' | 'rain' | 'wind' | 'smog';
+  summary: string;
+}
+
+export interface WeatherTimeline {
+  location: LocationTarget;
+  source: 'open-meteo' | 'fallback';
+  fetchedAt: string;
+  past7Days: DailyWeatherPoint[];
+  past30Days: DailyWeatherPoint[];
+  next7Days: DailyWeatherPoint[];
+  monthStats: {
+    avgTempC: number;
+    minTempC: number;
+    maxTempC: number;
+    totalRainMm: number;
+    avgPm25: number;
+    cleanDaysCount: number;
+    badSmogDaysCount: number;
+  };
+  nextWeekOutlook: {
+    headline: string;
+    bestDayLabel: string;
+    worstDayLabel: string;
+    washoutExpected: boolean;
+  };
+}
+
+export interface ReverseLocationResult {
+  location: LocationTarget;
+  insideIndia: boolean;
+  note: string;
+}
+

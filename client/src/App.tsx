@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   SlidersHorizontal,
   Wind,
@@ -6,12 +6,14 @@ import {
   Fan,
   Sparkles,
   Users,
+  CalendarRange,
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
+  WeatherTimeline,
 } from '@shared/types';
 import { evaluateActivityVerdicts } from '@shared/aqi';
 import {
@@ -23,6 +25,8 @@ import {
   fetchHealth,
   fetchLocationPresets,
   fetchPlanApi,
+  fetchTimelineApi,
+  reverseLocateApi,
 } from './api/client';
 import { LocationBar } from './components/LocationBar';
 import { ObservatoryHero } from './components/ObservatoryHero';
@@ -34,10 +38,11 @@ import { ActionCatalogPanel } from './components/ActionCatalogPanel';
 import { GenAiBriefingPanel } from './components/GenAiBriefingPanel';
 import { CommunityBulletin } from './components/CommunityBulletin';
 import { LungDoseAndDecisions } from './components/LungDoseAndDecisions';
+import { WeatherOutlookPanel } from './components/WeatherOutlookPanel';
 
-type WorkspaceTab = 'briefing' | 'indoor' | 'actions' | 'community';
+type WorkspaceTab = 'briefing' | 'outlook' | 'indoor' | 'actions' | 'community';
 
-const INITIAL_LOCATION: LocationTarget = {
+const INITIAL_INDIAN_LOCATION: LocationTarget = {
   name: 'New Delhi',
   country: 'India',
   admin1: 'Delhi',
@@ -48,9 +53,14 @@ const INITIAL_LOCATION: LocationTarget = {
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('briefing');
-  const [presets, setPresets] = useState<LocationTarget[]>([INITIAL_LOCATION]);
-  const [location, setLocation] = useState<LocationTarget>(INITIAL_LOCATION);
+  const [presets, setPresets] = useState<LocationTarget[]>([
+    INITIAL_INDIAN_LOCATION,
+  ]);
+  const [location, setLocation] = useState<LocationTarget>(
+    INITIAL_INDIAN_LOCATION,
+  );
   const [snapshot, setSnapshot] = useState<AirQualitySnapshot | null>(null);
+  const [timeline, setTimeline] = useState<WeatherTimeline | null>(null);
   const [profile, setProfile] = useState<HouseholdProfile>(
     DEFAULT_HOUSEHOLD_PROFILE,
   );
@@ -60,10 +70,45 @@ export const App: React.FC = () => {
   ]);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState(true);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [geoStatusNote, setGeoStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [serverKeyConfigured, setServerKeyConfigured] = useState(false);
   const [sessionGeminiKey, setSessionGeminiKey] = useState('');
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+
+  const detectBrowserLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoStatusNote(
+        'Browser GPS unavailable — showing New Delhi (or pick any Indian city).',
+      );
+      return;
+    }
+
+    setDetectingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        void reverseLocateApi(pos.coords.latitude, pos.coords.longitude)
+          .then((res) => {
+            setLocation(res.location);
+            setGeoStatusNote(res.note);
+          })
+          .catch(() => {
+            setGeoStatusNote(
+              'Could not match GPS city — pick any Indian city below.',
+            );
+          })
+          .finally(() => setDetectingLocation(false));
+      },
+      () => {
+        setGeoStatusNote(
+          'Location permission not granted — showing New Delhi (click "Use My City" anytime).',
+        );
+        setDetectingLocation(false);
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 },
+    );
+  }, []);
 
   useEffect(() => {
     void fetchHealth()
@@ -74,14 +119,19 @@ export const App: React.FC = () => {
         if (list.length > 0) setPresets(list);
       })
       .catch(() => {});
-  }, []);
+    detectBrowserLocation();
+  }, [detectBrowserLocation]);
 
-  async function loadAirQuality(target: LocationTarget) {
+  async function loadCityData(target: LocationTarget) {
     setLoadingTelemetry(true);
     setErrorMsg(null);
     try {
-      const data = await fetchAirQualityApi(target);
-      setSnapshot(data);
+      const [aqData, tlData] = await Promise.all([
+        fetchAirQualityApi(target),
+        fetchTimelineApi(target),
+      ]);
+      setSnapshot(aqData);
+      setTimeline(tlData);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to fetch air quality data',
@@ -92,7 +142,7 @@ export const App: React.FC = () => {
   }
 
   useEffect(() => {
-    void loadAirQuality(location);
+    void loadCityData(location);
   }, [location]);
 
   const localComputed = useMemo(() => {
@@ -151,9 +201,9 @@ export const App: React.FC = () => {
                 <Wind size={20} />
               </span>
               <div>
-                <div className="brand-title">HazeLine</div>
+                <div className="brand-title">HazeLine India</div>
                 <div className="brand-kicker d-none d-sm-block">
-                  Family Smog &amp; Clean-Air Guide
+                  🇮🇳 Family Smog, Weather &amp; Clean-Air Guide
                 </div>
               </div>
             </div>
@@ -163,10 +213,13 @@ export const App: React.FC = () => {
                 {(
                   [
                     ['briefing', 'Daily Guide & AI', Compass],
+                    ['outlook', 'Past & Next Week', CalendarRange],
                     ['indoor', 'Home Air Lab', Fan],
                     ['actions', 'Habits & Swaps', Sparkles],
                     ['community', 'Block Sheet', Users],
-                  ] as Array<[WorkspaceTab, string, React.ComponentType<{ size?: number }>]>
+                  ] as Array<
+                    [WorkspaceTab, string, React.ComponentType<{ size?: number }>]
+                  >
                 ).map(([tabKey, label, TabIcon]) => (
                   <li key={tabKey} className="nav-item">
                     <button
@@ -189,9 +242,15 @@ export const App: React.FC = () => {
         <LocationBar
           currentLocation={location}
           presets={presets}
-          onSelectLocation={setLocation}
-          onRefresh={() => void loadAirQuality(location)}
+          onSelectLocation={(loc) => {
+            setGeoStatusNote(null);
+            setLocation(loc);
+          }}
+          onRefresh={() => void loadCityData(location)}
+          onDetectLocation={detectBrowserLocation}
           isLoading={loadingTelemetry}
+          detectingLocation={detectingLocation}
+          geoStatusNote={geoStatusNote}
         />
 
         {errorMsg && (
@@ -203,7 +262,7 @@ export const App: React.FC = () => {
         {!snapshot || !effectiveAudit || !effectiveLedger ? (
           <div className="card mt-4">
             <div className="card-body p-5 text-center font-display fs-5">
-              Reading atmospheric boundary-layer &amp; PM₂.₅ telemetry for{' '}
+              Reading live Indian air quality &amp; 30-day weather history for{' '}
               {location.name}...
             </div>
           </div>
@@ -212,7 +271,7 @@ export const App: React.FC = () => {
             <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
             <ImpactLedgerBar ledger={effectiveLedger} />
 
-            {/* Mobile/tablet drawer button so smaller screens see decisions & charts first */}
+            {/* Mobile/tablet drawer button */}
             <div className="d-flex d-lg-none justify-content-between align-items-center gap-2 mt-3 no-print">
               <div className="small text-body-secondary">
                 Profile: <strong>{profile.householdSize} people</strong> ·{' '}
@@ -249,6 +308,52 @@ export const App: React.FC = () => {
                       profile={profile}
                       onChangeProfile={setProfile}
                     />
+                    {timeline && (
+                      <div className="card">
+                        <div className="card-body p-3 p-md-4">
+                          <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div>
+                              <div className="form-label-caps text-sky mb-0">
+                                🔮 Next 7 Days Preview
+                              </div>
+                              <div className="fw-bold small">
+                                {timeline.nextWeekOutlook.headline}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-outline-primary btn-sm rounded-pill"
+                              onClick={() => setActiveTab('outlook')}
+                            >
+                              View Past Week, Month &amp; Next Week →
+                            </button>
+                          </div>
+                          <div className="row g-2">
+                            {timeline.next7Days.slice(0, 4).map((d) => (
+                              <div key={d.date} className="col-6 col-md-3">
+                                <div
+                                  className="p-2 rounded-3 bg-paper-soft border text-center"
+                                  style={{ borderTop: `3px solid ${d.color}` }}
+                                >
+                                  <div className="fw-bold small">
+                                    {d.isToday ? 'Today' : d.label.split(',')[0]}
+                                  </div>
+                                  <div className="mono small text-body-secondary">
+                                    {d.tempMaxC}°/{d.tempMinC}°C
+                                  </div>
+                                  <div
+                                    className="mono fw-bold small mt-1"
+                                    style={{ color: d.color }}
+                                  >
+                                    {d.avgPm25 !== null ? `${d.avgPm25} µg` : '—'}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                     <InversionChart
                       hourly={snapshot.hourly}
                       exposureCurve={effectiveAudit.hourlyComparison}
@@ -273,6 +378,17 @@ export const App: React.FC = () => {
                     )}
                   </>
                 )}
+
+                {activeTab === 'outlook' &&
+                  (timeline ? (
+                    <WeatherOutlookPanel timeline={timeline} />
+                  ) : (
+                    <div className="card">
+                      <div className="card-body p-4 text-body-secondary">
+                        Loading past 30 days &amp; next 7 days weather outlook...
+                      </div>
+                    </div>
+                  ))}
 
                 {activeTab === 'indoor' && (
                   <IndoorAirLab
