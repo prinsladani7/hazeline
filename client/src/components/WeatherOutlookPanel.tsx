@@ -15,10 +15,12 @@ import {
 import type {
   DailyWeatherPoint,
   DatabaseStatus,
+  HourlyPoint,
   WeatherTimeline,
 } from '@shared/types';
 import { classifyPm25 } from '@shared/aqi';
 import { formatHourAndDay, formatUtcToIst } from '../utils/timeFormat';
+import { DataTable, type DataTableColumn } from './DataTable';
 
 interface WeatherOutlookPanelProps {
   timeline: WeatherTimeline;
@@ -431,54 +433,91 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
               )}
             </div>
 
-            <div className="table-responsive" style={{ maxHeight: 360 }}>
-              <table className="table table-sm table-hover align-middle mb-0 small">
-                <thead className="table-light sticky-top">
-                  <tr>
-                    <th>Time</th>
-                    <th>Temp</th>
-                    <th>Humidity</th>
-                    <th>Wind</th>
-                    <th>Air Lid (PBL)</th>
-                    <th>PM₂.₅</th>
-                    <th>AQI</th>
-                    <th>Air Level</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedDayHours.map((h) => {
-                    const cat = classifyPm25(h.pm25);
-                    return (
-                      <tr key={h.time}>
-                        <td className="mono fw-semibold">
-                          {formatHourAndDay(h.time)}
-                        </td>
-                        <td className="mono">{h.temperatureC}°C</td>
-                        <td className="mono">{h.humidityPct}%</td>
-                        <td className="mono">{h.windSpeedKmh} km/h</td>
-                        <td className="mono">{h.boundaryLayerM} m</td>
-                        <td className="mono fw-bold" style={{ color: cat.color }}>
+            <DataTable
+              rows={selectedDayHours}
+              getRowKey={(h) => h.time}
+              searchPlaceholder="Search hour or status (AM, PM, Unhealthy)..."
+              filterOptions={[
+                { label: 'Clean / Moderate', value: 'clean' },
+                { label: 'High Smog (>35 µg)', value: 'high' },
+              ]}
+              filterPredicate={(h, active) =>
+                active === 'clean' ? h.pm25 <= 35.4 : h.pm25 > 35.4
+              }
+              columns={
+                [
+                  {
+                    key: 'time',
+                    label: 'Time (IST)',
+                    sortValue: (h) => h.time,
+                    searchValue: (h) => formatHourAndDay(h.time),
+                    render: (h) => (
+                      <span className="mono fw-semibold">
+                        {formatHourAndDay(h.time)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'temp',
+                    label: 'Temp',
+                    sortValue: (h) => h.temperatureC,
+                    render: (h) => <span className="mono">{h.temperatureC}°C</span>,
+                  },
+                  {
+                    key: 'humidity',
+                    label: 'Humidity',
+                    sortValue: (h) => h.humidityPct,
+                    render: (h) => <span className="mono">{h.humidityPct}%</span>,
+                  },
+                  {
+                    key: 'wind',
+                    label: 'Wind',
+                    sortValue: (h) => h.windSpeedKmh,
+                    render: (h) => <span className="mono">{h.windSpeedKmh} km/h</span>,
+                  },
+                  {
+                    key: 'pbl',
+                    label: 'Air Lid',
+                    sortValue: (h) => h.boundaryLayerM,
+                    render: (h) => <span className="mono">{h.boundaryLayerM} m</span>,
+                  },
+                  {
+                    key: 'pm25',
+                    label: 'PM₂.₅',
+                    sortValue: (h) => h.pm25,
+                    render: (h) => {
+                      const cat = classifyPm25(h.pm25);
+                      return (
+                        <span className="mono fw-bold" style={{ color: cat.color }}>
                           {h.pm25} µg/m³
-                        </td>
-                        <td className="mono">{h.usAqi}</td>
-                        <td>
-                          <span
-                            className="badge rounded-pill"
-                            style={{
-                              backgroundColor: cat.bgTint,
-                              color: cat.color,
-                              fontSize: '0.68rem',
-                            }}
-                          >
-                            {cat.band}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    key: 'band',
+                    label: 'Air Level',
+                    sortValue: (h) => classifyPm25(h.pm25).band,
+                    searchValue: (h) => classifyPm25(h.pm25).band,
+                    render: (h) => {
+                      const cat = classifyPm25(h.pm25);
+                      return (
+                        <span
+                          className="badge rounded-pill"
+                          style={{
+                            backgroundColor: cat.bgTint,
+                            color: cat.color,
+                            fontSize: '0.68rem',
+                          }}
+                        >
+                          {cat.band}
+                        </span>
+                      );
+                    },
+                  },
+                ] as DataTableColumn<HourlyPoint>[]
+              }
+            />
           </div>
         </div>
       )}

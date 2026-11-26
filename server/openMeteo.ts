@@ -734,7 +734,7 @@ export async function fetchWeatherTimeline(
     'temperature_2m,relative_humidity_2m,wind_speed_10m,boundary_layer_height,precipitation',
   );
   wxUrl.searchParams.set('past_days', '31');
-  wxUrl.searchParams.set('forecast_days', '7');
+  wxUrl.searchParams.set('forecast_days', '8');
   wxUrl.searchParams.set('timezone', 'Asia/Kolkata');
 
   const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
@@ -784,8 +784,10 @@ export async function fetchWeatherTimeline(
       });
     });
 
-    // Calculate recent 5-day baseline PM2.5 so future hours 121-168 (days 6-7) get meteorology-predicted PM2.5
+    // Map AQ hourly timestamps so weather-driven Day 7+ hours (beyond UTC-aligned 7d AQ horizon) extrapolate seamlessly
     const aqTimes = aqJson.hourly?.time ?? [];
+    const aqIndexByTime = new Map<string, number>();
+    aqTimes.forEach((t, i) => aqIndexByTime.set(t, i));
     const aqPm = aqJson.hourly?.pm2_5 ?? [];
     const nonNullRecent = aqPm
       .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
@@ -799,8 +801,9 @@ export async function fetchWeatherTimeline(
     const allHourlyPoints: HourlyPoint[] = [];
     const predictedDayTracker = new Map<string, { total: number; predicted: number }>();
 
-    const timeSeries = aqTimes.length > 0 ? aqTimes : wxHourlyTimes;
-    timeSeries.forEach((iso, idx) => {
+    const timeSeries = wxHourlyTimes.length > 0 ? wxHourlyTimes : aqTimes;
+    timeSeries.forEach((iso) => {
+      const idx = aqIndexByTime.get(iso) ?? -1;
       const dateKey = iso.slice(0, 10);
       const wx = wxHourlyByTime.get(iso) ?? {
         temp: 20,
@@ -809,7 +812,7 @@ export async function fetchWeatherTimeline(
         pbl: 350,
         rain: 0,
       };
-      const rawPm = aqPm[idx];
+      const rawPm = idx >= 0 ? aqPm[idx] : undefined;
       let pm25: number;
       let isEstimatedHour = false;
 
@@ -833,14 +836,14 @@ export async function fetchWeatherTimeline(
       if (isEstimatedHour) tracker.predicted += 1;
       predictedDayTracker.set(dateKey, tracker);
 
-      const rawPm10 = aqJson.hourly?.pm10?.[idx];
+      const rawPm10 = idx >= 0 ? aqJson.hourly?.pm10?.[idx] : undefined;
       const pm10 =
         typeof rawPm10 === 'number' && Number.isFinite(rawPm10)
           ? Math.round(rawPm10 * 10) / 10
           : Math.round(pm25 * 1.45 * 10) / 10;
 
       const cat = classifyPm25(pm25);
-      const rawAqi = aqJson.hourly?.us_aqi?.[idx];
+      const rawAqi = idx >= 0 ? aqJson.hourly?.us_aqi?.[idx] : undefined;
       const usAqi =
         typeof rawAqi === 'number' && Number.isFinite(rawAqi)
           ? Math.round(rawAqi)
@@ -850,11 +853,11 @@ export async function fetchWeatherTimeline(
         time: iso,
         pm25,
         pm10,
-        no2: Math.round((aqJson.hourly?.nitrogen_dioxide?.[idx] ?? 26) * 10) / 10,
-        o3: Math.round((aqJson.hourly?.ozone?.[idx] ?? 34) * 10) / 10,
-        co: Math.round(aqJson.hourly?.carbon_monoxide?.[idx] ?? 480),
+        no2: Math.round(((idx >= 0 ? aqJson.hourly?.nitrogen_dioxide?.[idx] : undefined) ?? 26) * 10) / 10,
+        o3: Math.round(((idx >= 0 ? aqJson.hourly?.ozone?.[idx] : undefined) ?? 34) * 10) / 10,
+        co: Math.round((idx >= 0 ? aqJson.hourly?.carbon_monoxide?.[idx] : undefined) ?? 480),
         usAqi,
-        europeanAqi: Math.round(aqJson.hourly?.european_aqi?.[idx] ?? 35),
+        europeanAqi: Math.round((idx >= 0 ? aqJson.hourly?.european_aqi?.[idx] : undefined) ?? 35),
         temperatureC: Math.round(wx.temp * 10) / 10,
         humidityPct: Math.round(wx.humidity),
         windSpeedKmh: Math.round(wx.wind * 10) / 10,

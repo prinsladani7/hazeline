@@ -3,6 +3,7 @@ import { Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import type { HourlyExposurePoint, HourlyPoint, VentilationWindow } from '@shared/types';
 import { classifyPm25 } from '@shared/aqi';
 import { formatHourAndDay, formatLocalSlotIst } from '../utils/timeFormat';
+import { DataTable, type DataTableColumn } from './DataTable';
 
 interface InversionChartProps {
   hourly: HourlyPoint[];
@@ -304,64 +305,104 @@ export const InversionChart: React.FC<InversionChartProps> = ({
           </div>
 
           {showAllHours && (
-            <div className="table-responsive" style={{ maxHeight: 340 }}>
-              <table className="table table-sm table-hover align-middle mb-0 small">
-                <thead className="table-light sticky-top">
-                  <tr>
-                    <th>Hour</th>
-                    <th>Street PM₂.₅</th>
-                    <th>Your Home</th>
-                    <th>Temp</th>
-                    <th>Humidity</th>
-                    <th>Wind</th>
-                    <th>Air Lid</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.map((h, i) => {
-                    const cat = classifyPm25(h.pm25);
-                    const indoorVal =
-                      exposureCurve[i]?.mitigatedIndoorPm25 ?? h.pm25;
-                    const isRowSelected = i === activeIdx;
-                    return (
-                      <tr
-                        key={h.time}
-                        onClick={() => setSelectedIdx(i)}
-                        style={{
-                          cursor: 'pointer',
-                          backgroundColor: isRowSelected
-                            ? 'var(--accent-sky-soft)'
-                            : undefined,
-                        }}
-                      >
-                        <td className="mono fw-semibold">{formatHourAndDay(h.time)}</td>
-                        <td className="mono fw-bold" style={{ color: cat.color }}>
-                          {h.pm25} µg
-                        </td>
-                        <td className="mono fw-bold text-pine">{indoorVal} µg</td>
-                        <td className="mono">{h.temperatureC}°C</td>
-                        <td className="mono">{h.humidityPct}%</td>
-                        <td className="mono">{h.windSpeedKmh} km/h</td>
-                        <td className="mono">{h.boundaryLayerM} m</td>
-                        <td>
-                          <span
-                            className="badge rounded-pill"
-                            style={{
-                              backgroundColor: cat.bgTint,
-                              color: cat.color,
-                              fontSize: '0.68rem',
-                            }}
-                          >
-                            {cat.band}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={data.map((h, i) => ({
+                ...h,
+                idx: i,
+                indoorPm25: exposureCurve[i]?.mitigatedIndoorPm25 ?? h.pm25,
+                band: classifyPm25(h.pm25).band,
+              }))}
+              getRowKey={(row) => row.time}
+              searchPlaceholder="Filter hours (e.g. PM, Unhealthy, 27 Nov)..."
+              filterOptions={[
+                { label: 'Clean / Moderate', value: 'clean' },
+                { label: 'Sensitive / Unhealthy+', value: 'high' },
+              ]}
+              filterPredicate={(row, active) =>
+                active === 'clean' ? row.pm25 <= 35.4 : row.pm25 > 35.4
+              }
+              onRowClick={(row) => setSelectedIdx(row.idx)}
+              isRowSelected={(row) => row.idx === activeIdx}
+              columns={
+                [
+                  {
+                    key: 'time',
+                    label: 'Hour (IST)',
+                    sortValue: (r) => r.time,
+                    searchValue: (r) => formatHourAndDay(r.time),
+                    render: (r) => (
+                      <span className="mono fw-semibold">
+                        {formatHourAndDay(r.time)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'pm25',
+                    label: 'Street PM₂.₅',
+                    sortValue: (r) => r.pm25,
+                    render: (r) => {
+                      const cat = classifyPm25(r.pm25);
+                      return (
+                        <span className="mono fw-bold" style={{ color: cat.color }}>
+                          {r.pm25} µg
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    key: 'indoor',
+                    label: 'Your Home',
+                    sortValue: (r) => r.indoorPm25,
+                    render: (r) => (
+                      <span className="mono fw-bold text-pine">
+                        {r.indoorPm25} µg
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'temp',
+                    label: 'Temp',
+                    sortValue: (r) => r.temperatureC,
+                    render: (r) => <span className="mono">{r.temperatureC}°C</span>,
+                  },
+                  {
+                    key: 'wind',
+                    label: 'Wind',
+                    sortValue: (r) => r.windSpeedKmh,
+                    render: (r) => <span className="mono">{r.windSpeedKmh} km/h</span>,
+                  },
+                  {
+                    key: 'pbl',
+                    label: 'Air Lid',
+                    sortValue: (r) => r.boundaryLayerM,
+                    render: (r) => <span className="mono">{r.boundaryLayerM} m</span>,
+                  },
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    sortValue: (r) => r.band,
+                    searchValue: (r) => r.band,
+                    render: (r) => {
+                      const cat = classifyPm25(r.pm25);
+                      return (
+                        <span
+                          className="badge rounded-pill"
+                          style={{
+                            backgroundColor: cat.bgTint,
+                            color: cat.color,
+                            fontSize: '0.68rem',
+                          }}
+                        >
+                          {cat.band}
+                        </span>
+                      );
+                    },
+                  },
+                ] as DataTableColumn<
+                  HourlyPoint & { idx: number; indoorPm25: number; band: string }
+                >[]
+              }
+            />
           )}
         </div>
       </div>

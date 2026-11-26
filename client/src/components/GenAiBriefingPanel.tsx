@@ -128,7 +128,13 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
                 <input
                   id="geminiSessionKey"
                   type="password"
-                  className="form-control mono"
+                  className={`form-control mono ${
+                    sessionGeminiKey
+                      ? /^AIza[0-9A-Za-z_-]{20,}$/.test(sessionGeminiKey.trim())
+                        ? 'is-valid'
+                        : 'is-invalid'
+                      : ''
+                  }`}
                   placeholder="AIza..."
                   value={sessionGeminiKey}
                   onChange={(e) => onSessionKeyChange(e.target.value)}
@@ -143,6 +149,12 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
                   </button>
                 )}
               </div>
+              {sessionGeminiKey &&
+                !/^AIza[0-9A-Za-z_-]{20,}$/.test(sessionGeminiKey.trim()) && (
+                  <div className="text-danger small mt-1">
+                    Gemini keys usually start with <code>AIza</code> and are 39+ characters.
+                  </div>
+                )}
               <div className="form-text">
                 Sent only via request header <code>x-gemini-api-key</code> to power Gemini 2.5 Flash structured synthesis; never written to disk.
               </div>
@@ -220,8 +232,21 @@ export const GenAiBriefingPanel: React.FC<GenAiBriefingPanelProps> = ({
             ))}
           </div>
 
-          {turns.length > 0 && (
+          {turns.length === 0 ? (
+            <div className="mt-3 p-3 rounded-3 bg-paper-soft border text-body-secondary small">
+              Ask any question about your home, children, cooking fumes, or safe hours in <strong>{snapshot.location.name}</strong> — or tap a quick question above.
+            </div>
+          ) : (
             <div className="d-grid gap-2 mt-3">
+              <div className="d-flex justify-content-end">
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm p-0 text-body-secondary text-decoration-none"
+                  onClick={() => setTurns([])}
+                >
+                  Clear conversation ({turns.length})
+                </button>
+              </div>
               {turns.map((t, i) => (
                 <div
                   key={i}

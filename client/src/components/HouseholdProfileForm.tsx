@@ -1,10 +1,11 @@
 import React from 'react';
-import { Home, Users } from 'lucide-react';
+import { Home, Users, RotateCcw, AlertCircle } from 'lucide-react';
 import type { HouseholdProfile, VulnerableGroup } from '@shared/types';
 
 interface HouseholdProfileFormProps {
   profile: HouseholdProfile;
   onChange: (next: HouseholdProfile) => void;
+  onRequestReset?: () => void;
 }
 
 const VULNERABLE_OPTIONS: Array<{ id: VulnerableGroup; label: string }> = [
@@ -17,6 +18,7 @@ const VULNERABLE_OPTIONS: Array<{ id: VulnerableGroup; label: string }> = [
 export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
   profile,
   onChange,
+  onRequestReset,
 }) => {
   function toggleGroup(group: VulnerableGroup) {
     const exists = profile.vulnerableGroups.includes(group);
@@ -26,18 +28,59 @@ export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
     onChange({ ...profile, vulnerableGroups });
   }
 
+  // Smart form validation warnings for high-risk combinations
+  const hasSensitive = profile.vulnerableGroups.some(
+    (g) => g === 'children' || g === 'seniors' || g === 'respiratory',
+  );
+  const indoorSolidRisk =
+    (profile.cookingFuel === 'biomass_wood' ||
+      profile.heatingSource === 'wood_coal') &&
+    hasSensitive;
+  const unventedGasRisk =
+    profile.cookingFuel === 'gas_lpg' && !profile.hasVentedRangeHood;
+
   return (
     <aside className="card no-print">
       <div className="card-body p-3">
-        <div className="d-flex align-items-center gap-2 pb-2 mb-3 border-bottom">
-          <Home size={18} className="text-pine flex-shrink-0" />
-          <div>
-            <h3 className="h5 mb-0">Household &amp; Lifestyle</h3>
-            <div className="small text-body-secondary" style={{ fontSize: '0.75rem' }}>
-              Tailors indoor physics, routines &amp; GenAI plan
+        <div className="d-flex align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom">
+          <div className="d-flex align-items-center gap-2">
+            <Home size={18} className="text-pine flex-shrink-0" />
+            <div>
+              <h3 className="h6 fw-bold mb-0">Household &amp; Lifestyle</h3>
+              <div className="text-body-secondary" style={{ fontSize: '0.72rem' }}>
+                Autosaves locally as you edit
+              </div>
             </div>
           </div>
+          {onRequestReset && (
+            <button
+              type="button"
+              className="btn btn-link btn-sm text-danger p-0 text-decoration-none d-inline-flex align-items-center gap-1"
+              onClick={onRequestReset}
+              title="Reset household profile to defaults"
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
         </div>
+
+        {/* Smart Form Validation Warnings */}
+        {indoorSolidRisk && (
+          <div className="alert alert-danger py-2 px-2 mb-3 small d-flex align-items-start gap-2">
+            <AlertCircle size={15} className="flex-shrink-0 mt-1" />
+            <span>
+              <strong>High Indoor Risk:</strong> Solid-fuel cooking/heating with sensitive family members spikes indoor PM₂.₅ dangerously. Prioritize clean electric swaps.
+            </span>
+          </div>
+        )}
+        {!indoorSolidRisk && unventedGasRisk && (
+          <div className="alert alert-warning py-2 px-2 mb-3 small d-flex align-items-start gap-2">
+            <AlertCircle size={15} className="flex-shrink-0 mt-1" />
+            <span>
+              Gas cooking without a vented hood raises indoor NO₂; keep lids on &amp; try electric boiling.
+            </span>
+          </div>
+        )}
 
         <div className="d-grid gap-3">
           <div>
@@ -125,7 +168,7 @@ export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
               }
             >
               <option value="drafty">Drafty / Older Sash (I/O ~0.65)</option>
-              <option value="standard">Standard Apartment (I/O ~0.45)</option>
+              <option value="standard">Standard Flat (I/O ~0.45)</option>
               <option value="tight">Tightly Sealed Modern (I/O ~0.25)</option>
             </select>
           </div>
@@ -233,7 +276,7 @@ export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
                   })
                 }
               >
-                <option value="gas_car">Gasoline Car</option>
+                <option value="gas_car">Petrol Car</option>
                 <option value="diesel_car">Diesel Car</option>
                 <option value="two_wheeler">Motorbike / Scooter</option>
                 <option value="public_transit">Bus / Metro Rail</option>
