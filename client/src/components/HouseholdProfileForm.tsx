@@ -84,40 +84,41 @@ export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <label className="field-label" htmlFor="householdSize">
-              People
+              People ({profile.householdSize})
             </label>
             <input
               id="householdSize"
-              type="number"
+              type="range"
               min={1}
-              max={15}
-              className="input mono"
+              max={12}
               value={profile.householdSize}
               onChange={(e) =>
                 onChange({
                   ...profile,
-                  householdSize: Math.max(1, Number(e.target.value) || 1),
+                  householdSize: Number(e.target.value),
                 })
               }
+              style={{ width: '100%', accentColor: 'var(--accent-pine)' }}
             />
           </div>
           <div>
             <label className="field-label" htmlFor="roomArea">
-              Main Room (m²)
+              Main Room ({profile.roomAreaM2} m²)
             </label>
             <input
               id="roomArea"
-              type="number"
+              type="range"
               min={10}
-              max={180}
-              className="input mono"
+              max={120}
+              step={2}
               value={profile.roomAreaM2}
               onChange={(e) =>
                 onChange({
                   ...profile,
-                  roomAreaM2: Math.max(10, Number(e.target.value) || 12),
+                  roomAreaM2: Number(e.target.value),
                 })
               }
+              style={{ width: '100%', accentColor: 'var(--accent-pine)' }}
             />
           </div>
         </div>
@@ -260,21 +261,22 @@ export const HouseholdProfileForm: React.FC<HouseholdProfileFormProps> = ({
           </div>
           <div>
             <label className="field-label" htmlFor="weeklyKm">
-              km / week
+              {profile.weeklyCommuteKm} km / week
             </label>
             <input
               id="weeklyKm"
-              type="number"
+              type="range"
               min={0}
-              max={600}
-              className="input mono"
+              max={400}
+              step={10}
               value={profile.weeklyCommuteKm}
               onChange={(e) =>
                 onChange({
                   ...profile,
-                  weeklyCommuteKm: Math.max(0, Number(e.target.value) || 0),
+                  weeklyCommuteKm: Number(e.target.value),
                 })
               }
+              style={{ width: '100%', accentColor: 'var(--accent-pine)', marginTop: 8 }}
             />
           </div>
         </div>
