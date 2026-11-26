@@ -334,12 +334,12 @@ function findCurrentHourIndex(times: string[], timezone?: string): number {
   try {
     const now = new Date();
     const fmt = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: timezone || 'UTC',
+      timeZone: timezone || 'Asia/Kolkata',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
-      hour12: false,
+      hourCycle: 'h23',
     });
     const parts = fmt.format(now).replace(' ', 'T').slice(0, 13);
     const idx = times.findIndex((t) => t.startsWith(parts));

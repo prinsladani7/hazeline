@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { MapPin, Search, RefreshCw, LocateFixed } from 'lucide-react';
+import { MapPin, Search, RefreshCw, LocateFixed, Clock } from 'lucide-react';
 import type { LocationTarget } from '@shared/types';
 import { searchLocationsApi } from '../api/client';
+import { formatLocalSlotIst, formatUtcToIst } from '../utils/timeFormat';
 
 interface LocationBarProps {
   currentLocation: LocationTarget;
@@ -12,6 +13,8 @@ interface LocationBarProps {
   isLoading: boolean;
   detectingLocation: boolean;
   geoStatusNote: string | null;
+  currentReadingTime?: string;
+  lastUpdatedIso?: string;
 }
 
 export const LocationBar: React.FC<LocationBarProps> = ({
@@ -23,6 +26,8 @@ export const LocationBar: React.FC<LocationBarProps> = ({
   isLoading,
   detectingLocation,
   geoStatusNote,
+  currentReadingTime,
+  lastUpdatedIso,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LocationTarget[]>([]);
@@ -73,6 +78,22 @@ export const LocationBar: React.FC<LocationBarProps> = ({
                 {currentLocation.latitude.toFixed(3)}°N,{' '}
                 {currentLocation.longitude.toFixed(3)}°E · India
               </div>
+              {(currentReadingTime || lastUpdatedIso) && (
+                <div
+                  className="mono text-sky fw-semibold d-flex flex-wrap align-items-center gap-2 mt-1"
+                  style={{ fontSize: '0.72rem' }}
+                >
+                  <Clock size={12} />
+                  {currentReadingTime && (
+                    <span>Reading: {formatLocalSlotIst(currentReadingTime)}</span>
+                  )}
+                  {lastUpdatedIso && (
+                    <span className="text-body-secondary">
+                      · Updated: {formatUtcToIst(lastUpdatedIso)}
+                    </span>
+                  )}
+                </div>
+              )}
               {geoStatusNote && (
                 <div className="small text-pine fw-semibold mt-1" style={{ fontSize: '0.74rem' }}>
                   {geoStatusNote}

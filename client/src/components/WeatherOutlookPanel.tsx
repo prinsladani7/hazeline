@@ -18,6 +18,7 @@ import type {
   WeatherTimeline,
 } from '@shared/types';
 import { classifyPm25 } from '@shared/aqi';
+import { formatHourAndDay, formatUtcToIst } from '../utils/timeFormat';
 
 interface WeatherOutlookPanelProps {
   timeline: WeatherTimeline;
@@ -38,15 +39,6 @@ function WeatherSymbol({
   if (icon === 'smog') return <CloudFog size={size} className="text-crimson" />;
   if (icon === 'cloud') return <Cloud size={size} className="text-ochre" />;
   return <Sun size={size} className="text-ochre" />;
-}
-
-function formatHourShort(iso: string): string {
-  const m = iso.match(/T(\d{2}):(\d{2})/);
-  if (!m) return iso;
-  const h = Number(m[1]);
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:00 ${suffix}`;
 }
 
 export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
@@ -162,7 +154,8 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
               </span>
               <span className="mono text-body-secondary">
                 Stored: <strong>{dbStatus.storedDailyRows}</strong> days ·{' '}
-                <strong>{dbStatus.storedHourlyRows}</strong> hourly records
+                <strong>{dbStatus.storedHourlyRows}</strong> hours · Last synced:{' '}
+                <strong>{formatUtcToIst(dbStatus.lastSyncedAt ?? timeline.fetchedAt)}</strong>
               </span>
             </div>
           )}
@@ -458,7 +451,7 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                     return (
                       <tr key={h.time}>
                         <td className="mono fw-semibold">
-                          {formatHourShort(h.time)}
+                          {formatHourAndDay(h.time)}
                         </td>
                         <td className="mono">{h.temperatureC}°C</td>
                         <td className="mono">{h.humidityPct}%</td>

@@ -360,6 +360,8 @@ export const App: React.FC = () => {
           isLoading={loadingTelemetry}
           detectingLocation={detectingLocation}
           geoStatusNote={geoStatusNote}
+          currentReadingTime={snapshot?.current.time}
+          lastUpdatedIso={snapshot?.fetchedAt}
         />
 
         {errorMsg && (

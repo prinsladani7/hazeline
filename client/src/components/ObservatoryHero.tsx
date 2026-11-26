@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AirQualitySnapshot, ExposureAudit } from '@shared/types';
 import { classifySourceFingerprint } from '@shared/aqi';
+import { formatLocalSlotIst, formatUtcToIst } from '../utils/timeFormat';
 
 interface ObservatoryHeroProps {
   snapshot: AirQualitySnapshot;
@@ -78,7 +79,10 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
                 </span>
                 <div>
                   <div className="form-label-caps mb-0">
-                    Outside Air Quality · {snapshot.location.name}
+                    Outside Air Quality · {snapshot.location.name} ·{' '}
+                    <span className="text-sky">
+                      {formatLocalSlotIst(current.time)}
+                    </span>
                   </div>
                   <h2 className="h3 mb-0">
                     Air Today is{' '}
@@ -86,6 +90,12 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
                       {current.category.band}
                     </span>
                   </h2>
+                  <div className="mono text-body-secondary" style={{ fontSize: '0.7rem' }}>
+                    {snapshot.source === 'open-meteo'
+                      ? 'Live Copernicus Telemetry'
+                      : 'Stored/Fallback Snapshot'}{' '}
+                    · Synced {formatUtcToIst(snapshot.fetchedAt)}
+                  </div>
                 </div>
               </div>
 

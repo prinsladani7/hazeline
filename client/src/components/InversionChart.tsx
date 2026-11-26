@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import type { HourlyExposurePoint, HourlyPoint, VentilationWindow } from '@shared/types';
 import { classifyPm25 } from '@shared/aqi';
+import { formatHourAndDay, formatLocalSlotIst } from '../utils/timeFormat';
 
 interface InversionChartProps {
   hourly: HourlyPoint[];
@@ -10,21 +11,12 @@ interface InversionChartProps {
 }
 
 function shortHour(iso: string): string {
-  const m = iso.match(/T(\d{2}):/);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):/);
   if (!m) return iso;
-  const h = Number(m[1]);
-  if (h === 0) return '12a';
+  const h = Number(m[4]);
+  if (h === 0) return `12a (${Number(m[3])})`;
   if (h === 12) return '12p';
   return h > 12 ? `${h - 12}p` : `${h}a`;
-}
-
-function fullHourLabel(iso: string): string {
-  const m = iso.match(/T(\d{2}):(\d{2})/);
-  if (!m) return iso;
-  const h = Number(m[1]);
-  const suffix = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:00 ${suffix}`;
 }
 
 export const InversionChart: React.FC<InversionChartProps> = ({
@@ -107,7 +99,7 @@ export const InversionChart: React.FC<InversionChartProps> = ({
         </div>
 
         <div className="d-flex flex-wrap gap-3 align-items-center justify-content-between p-2 px-3 rounded-2 bg-paper-soft border mb-3 small">
-          <strong className="mono">{fullHourLabel(activeHour.time)}</strong>
+          <strong className="mono">{formatLocalSlotIst(activeHour.time)}</strong>
           <div className="mono d-flex flex-wrap gap-3">
             <span className="text-terracotta">Street: {activeHour.pm25} µg/m³</span>
             <span className="text-pine">Indoors: {activeIndoor} µg/m³</span>
@@ -343,7 +335,7 @@ export const InversionChart: React.FC<InversionChartProps> = ({
                             : undefined,
                         }}
                       >
-                        <td className="mono fw-semibold">{fullHourLabel(h.time)}</td>
+                        <td className="mono fw-semibold">{formatHourAndDay(h.time)}</td>
                         <td className="mono fw-bold" style={{ color: cat.color }}>
                           {h.pm25} µg
                         </td>
