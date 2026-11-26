@@ -1,0 +1,224 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { buildRecommendationsAndLedger } from '../shared/impactEngine.js';
+import type { PlanResponse } from '../shared/types.js';
+import { serverConfig } from './config.js';
+import {
+  answerAssistantQuestion,
+  synthesizeFamilyPlan,
+} from './genaiService.js';
+import {
+  fetchAirQualitySnapshot,
+  searchLocations,
+  WINTER_SMOG_PRESETS,
+} from './openMeteo.js';
+
+const locationSchema = z.object({
+  name: z.string().min(1).max(120),
+  country: z.string().min(1).max(120).default('Unknown'),
+  admin1: z.string().max(120).optional(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  timezone: z.string().max(80).optional(),
+});
+
+const householdProfileSchema = z.object({
+  householdSize: z.number().int().min(1).max(15),
+  vulnerableGroups: z
+    .array(z.enum(['children', 'seniors', 'respiratory', 'outdoor_workers']))
+    .max(4),
+  housingSeal: z.enum(['drafty', 'standard', 'tight']),
+  roomAreaM2: z.number().min(8).max(200),
+  ceilingHeightM: z.number().min(2).max(5),
+  cookingFuel: z.enum(['gas_lpg', 'induction_electric', 'biomass_wood']),
+  hasVentedRangeHood: z.boolean(),
+  heatingSource: z.enum([
+    'gas_boiler',
+    'heat_pump',
+    'electric_space',
+    'wood_coal',
+    'none',
+  ]),
+  commuteMode: z.enum([
+    'gas_car',
+    'diesel_car',
+    'public_transit',
+    'two_wheeler',
+    'walk_cycle',
+    'remote',
+  ]),
+  weeklyCommuteKm: z.number().min(0).max(600),
+  usesDieselGenerator: z.boolean(),
+  burnsGardenWaste: z.boolean(),
+  budgetTier: z.enum(['zero_cost', 'low_budget', 'moderate_upgrade']),
+  filtrationSetup: z.enum([
+    'none',
+    'single_hepa',
+    'corsi_rosenthal',
+    'whole_home_merv13',
+  ]),
+});
+
+const planRequestSchema = z.object({
+  location: locationSchema,
+  profile: householdProfileSchema,
+  adoptedActionIds: z.array(z.string().max(80)).max(30).default([]),
+});
+
+const chatRequestSchema = z.object({
+  question: z.string().trim().min(2).max(1000),
+  location: locationSchema,
+  profile: householdProfileSchema,
+  adoptedActionIds: z.array(z.string().max(80)).max(30).default([]),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(2000),
+      }),
+    )
+    .max(10)
+    .default([]),
+});
+
+export function createApiRouter(): Router {
+  const router = Router();
+
+  router.get('/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'hazeline-api',
+      timestamp: new Date().toISOString(),
+      genai: {
+        serverKeyConfigured: Boolean(serverConfig.geminiApiKey),
+        model: serverConfig.geminiModel,
+        supportsSessionKeyHeader: true,
+      },
+    });
+  });
+
+  router.get('/locations/presets', (_req, res) => {
+    res.json({ locations: WINTER_SMOG_PRESETS });
+  });
+
+  router.get('/locations/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const locations = await searchLocations(q);
+    res.json({ locations });
+  });
+
+  router.get('/air-quality', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      res.status(400).json({
+        error: 'Valid numeric lat (-90..90) and lon (-180..180) query params are required.',
+      });
+      return;
+    }
+
+    const name =
+      typeof req.query.name === 'string' && req.query.name.trim()
+        ? req.query.name.trim().slice(0, 120)
+        : `Location (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+    const country =
+      typeof req.query.country === 'string' && req.query.country.trim()
+        ? req.query.country.trim().slice(0, 120)
+        : 'Unknown';
+    const admin1 =
+      typeof req.query.admin1 === 'string' && req.query.admin1.trim()
+        ? req.query.admin1.trim().slice(0, 120)
+        : undefined;
+
+    const snapshot = await fetchAirQualitySnapshot({
+      name,
+      country,
+      admin1,
+      latitude: lat,
+      longitude: lon,
+    });
+    res.json(snapshot);
+  });
+
+  router.post('/plan', async (req, res) => {
+    const parsed = planRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid plan request payload',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const { location, profile, adoptedActionIds } = parsed.data;
+    const overrideKey =
+      typeof req.header('x-gemini-api-key') === 'string'
+        ? req.header('x-gemini-api-key')
+        : undefined;
+
+    const snapshot = await fetchAirQualitySnapshot(location);
+    const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
+      profile,
+      snapshot,
+      adoptedActionIds,
+    );
+
+    const synthesis = await synthesizeFamilyPlan({
+      snapshot,
+      profile,
+      audit,
+      ledger,
+      recommendations,
+      overrideApiKey: overrideKey,
+    });
+
+    const responseBody: PlanResponse = {
+      audit,
+      ledger,
+      recommendations,
+      synthesis,
+    };
+
+    res.json(responseBody);
+  });
+
+  router.post('/assistant/chat', async (req, res) => {
+    const parsed = chatRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid chat request payload',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const { question, location, profile, adoptedActionIds, history } =
+      parsed.data;
+    const overrideKey =
+      typeof req.header('x-gemini-api-key') === 'string'
+        ? req.header('x-gemini-api-key')
+        : undefined;
+
+    const snapshot = await fetchAirQualitySnapshot(location);
+    const { audit, recommendations, ledger } = buildRecommendationsAndLedger(
+      profile,
+      snapshot,
+      adoptedActionIds,
+    );
+
+    const answer = await answerAssistantQuestion({
+      question,
+      history,
+      snapshot,
+      profile,
+      audit,
+      ledger,
+      recommendations,
+      overrideApiKey: overrideKey,
+    });
+
+    res.json(answer);
+  });
+
+  return router;
+}
