@@ -924,7 +924,7 @@ export async function fetchWeatherTimeline(
       hourlyByDate,
     );
     timelineCache.set(key, timeline);
-    void persistCityTelemetry({
+    await persistCityTelemetry({
       location,
       dailyDays: allDays,
       hourlyPoints: allHourlyPoints,

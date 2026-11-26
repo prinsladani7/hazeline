@@ -113,37 +113,29 @@ export async function persistCityTelemetry(params: {
   if (!client) return;
 
   try {
-    if (dailyDays.length > 0) {
-      const dailyRows = dailyDays.map((d) => ({
-        city_key: cityKey,
-        city_name: location.name,
-        state: location.admin1 ?? null,
-        latitude: location.latitude,
-        longitude: location.longitude,
-        date: d.date,
-        temp_max_c: d.tempMaxC,
-        temp_min_c: d.tempMinC,
-        rain_mm: d.rainMm,
-        wind_max_kmh: d.windMaxKmh,
-        avg_pm25: d.avgPm25,
-        peak_pm25: d.peakPm25,
-        us_aqi: d.usAqi,
-        band: d.band,
-        weather_icon: d.weatherIcon,
-        summary: d.summary,
-        is_future: d.isFuture,
-        is_predicted_pm25: Boolean(d.isPredictedPm25),
-        source,
-        updated_at: nowIso,
-      }));
+    const dailyRows = dailyDays.map((d) => ({
+      city_key: cityKey,
+      city_name: location.name,
+      state: location.admin1 ?? null,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      date: d.date,
+      temp_max_c: d.tempMaxC,
+      temp_min_c: d.tempMinC,
+      rain_mm: d.rainMm,
+      wind_max_kmh: d.windMaxKmh,
+      avg_pm25: d.avgPm25,
+      peak_pm25: d.peakPm25,
+      us_aqi: d.usAqi,
+      band: d.band,
+      weather_icon: d.weatherIcon,
+      summary: d.summary,
+      is_future: d.isFuture,
+      is_predicted_pm25: Boolean(d.isPredictedPm25),
+      source,
+      updated_at: nowIso,
+    }));
 
-      const { error } = await client
-        .from('daily_weather_history')
-        .upsert(dailyRows, { onConflict: 'city_key,date' });
-      if (error) throw new Error(error.message);
-    }
-
-    // Batch hourly rows in chunks of 200 for Supabase REST limits
     const hourlyRows = hourlyPoints.map((h) => ({
       city_key: cityKey,
       city_name: location.name,
@@ -165,12 +157,54 @@ export async function persistCityTelemetry(params: {
       updated_at: nowIso,
     }));
 
-    for (let i = 0; i < hourlyRows.length; i += 200) {
-      const chunk = hourlyRows.slice(i, i + 200);
-      const { error } = await client
-        .from('hourly_telemetry')
-        .upsert(chunk, { onConflict: 'city_key,timestamp_iso' });
-      if (error) throw new Error(error.message);
+    if (serverConfig.supabaseServiceRoleKey) {
+      if (dailyRows.length > 0) {
+        const { error } = await client
+          .from('daily_weather_history')
+          .upsert(dailyRows, { onConflict: 'city_key,date' });
+        if (error) throw new Error(error.message);
+      }
+
+      for (let i = 0; i < hourlyRows.length; i += 200) {
+        const chunk = hourlyRows.slice(i, i + 200);
+        const { error } = await client
+          .from('hourly_telemetry')
+          .upsert(chunk, { onConflict: 'city_key,timestamp_iso' });
+        if (error) throw new Error(error.message);
+      }
+    } else {
+      // Use deployed Supabase Edge Function with publishable anon JWT so tables stay read-only to public RLS
+      const edgeUrl = `${serverConfig.supabaseUrl}/functions/v1/ingest-telemetry`;
+      if (dailyRows.length > 0) {
+        const res = await fetch(edgeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${serverConfig.supabaseKey}`,
+          },
+          body: JSON.stringify({ dailyRows }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+          throw new Error(`Edge ingest daily HTTP ${res.status}: ${await res.text()}`);
+        }
+      }
+
+      for (let i = 0; i < hourlyRows.length; i += 250) {
+        const chunk = hourlyRows.slice(i, i + 250);
+        const res = await fetch(edgeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${serverConfig.supabaseKey}`,
+          },
+          body: JSON.stringify({ hourlyRows: chunk }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!res.ok) {
+          throw new Error(`Edge ingest hourly HTTP ${res.status}: ${await res.text()}`);
+        }
+      }
     }
     lastSupabaseError = undefined;
   } catch (err) {

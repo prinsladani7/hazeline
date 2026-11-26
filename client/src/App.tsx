@@ -214,11 +214,9 @@ export const App: React.FC = () => {
 
     if (tlRes.status === 'fulfilled') {
       setTimeline(tlRes.value);
-      setTimeout(() => {
-        void fetchDatabaseStatusApi()
-          .then(setDbStatus)
-          .catch(() => {});
-      }, 450);
+      void fetchDatabaseStatusApi()
+        .then(setDbStatus)
+        .catch(() => {});
     } else {
       setTimeline(null);
       setTimelineError(
