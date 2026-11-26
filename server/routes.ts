@@ -57,6 +57,9 @@ const householdProfileSchema = z.object({
     'corsi_rosenthal',
     'whole_home_merv13',
   ]),
+  outdoorMinutesPerDay: z.number().min(0).max(240).optional(),
+  outdoorExertion: z.enum(['light_commute', 'walking', 'cycling_run']).optional(),
+  maskType: z.enum(['none', 'surgical_cloth', 'n95_kn95']).optional(),
 });
 
 const planRequestSchema = z.object({

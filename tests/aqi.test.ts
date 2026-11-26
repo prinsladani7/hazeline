@@ -3,6 +3,7 @@ import {
   analyzeVentilationWindows,
   classifyInversionRisk,
   classifyPm25,
+  classifySourceFingerprint,
 } from '@shared/aqi';
 import type { HourlyPoint } from '@shared/types';
 
@@ -69,6 +70,16 @@ describe('EPA 2024 PM2.5 classification & inversion analysis', () => {
     );
     const { ventilationWindows } = analyzeVentilationWindows(hours);
     expect(ventilationWindows[0]?.rating).toBe('avoid');
+  });
+
+  it('distinguishes fine winter combustion smog from coarse road dust via PM2.5/PM10 ratio', () => {
+    const smog = classifySourceFingerprint(140, 185, 58, 1200);
+    expect(smog.regime).toBe('combustion_smog');
+    expect(smog.pm25ToPm10Ratio).toBeGreaterThan(0.6);
+
+    const dust = classifySourceFingerprint(40, 130, 18, 300);
+    expect(dust.regime).toBe('coarse_dust');
+    expect(dust.pm25ToPm10Ratio).toBeLessThan(0.42);
   });
 });
 

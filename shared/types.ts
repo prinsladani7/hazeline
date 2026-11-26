@@ -57,6 +57,7 @@ export interface AirQualitySnapshot {
   source: 'open-meteo' | 'fallback';
   fetchedAt: string;
   current: HourlyPoint & { category: AqiCategory };
+  sourceFingerprint?: SourceFingerprint;
   dailyPeakPm25: number;
   dailyLowPm25: number;
   inversionSummary: string;
@@ -92,6 +93,9 @@ export type FiltrationSetup =
   | 'corsi_rosenthal'
   | 'whole_home_merv13';
 
+export type MaskType = 'none' | 'surgical_cloth' | 'n95_kn95';
+export type OutdoorExertion = 'light_commute' | 'walking' | 'cycling_run';
+
 export interface HouseholdProfile {
   householdSize: number;
   vulnerableGroups: VulnerableGroup[];
@@ -107,6 +111,38 @@ export interface HouseholdProfile {
   burnsGardenWaste: boolean;
   budgetTier: BudgetTier;
   filtrationSetup: FiltrationSetup;
+  outdoorMinutesPerDay?: number;
+  outdoorExertion?: OutdoorExertion;
+  maskType?: MaskType;
+}
+
+export interface SourceFingerprint {
+  pm25ToPm10Ratio: number;
+  regime: 'combustion_smog' | 'mixed_urban' | 'coarse_dust';
+  label: string;
+  explanation: string;
+  bestCountermeasure: string;
+}
+
+export interface ActivityVerdict {
+  id: string;
+  activity: string;
+  status: 'safe' | 'caution' | 'avoid';
+  guidance: string;
+}
+
+export interface LungDoseBreakdown {
+  outdoorMinutes: number;
+  exertionLabel: string;
+  maskLabel: string;
+  baselineTotalUgDay: number;
+  mitigatedTotalUgDay: number;
+  doseReductionPct: number;
+  segments: Array<{
+    label: string;
+    baselineUg: number;
+    mitigatedUg: number;
+  }>;
 }
 
 export type ActionPillar = 'routine' | 'indoor' | 'alternative' | 'community';
@@ -157,6 +193,7 @@ export interface ExposureAudit {
   cigarettesPerDayBaselineIndoor: number;
   cigarettesPerDayMitigatedIndoor: number;
   who24hMultiple: number;
+  lungDose?: LungDoseBreakdown;
   hourlyComparison: HourlyExposurePoint[];
 }
 

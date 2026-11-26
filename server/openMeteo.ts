@@ -7,6 +7,7 @@ import {
   analyzeVentilationWindows,
   classifyInversionRisk,
   classifyPm25,
+  classifySourceFingerprint,
 } from '../shared/aqi.js';
 import { serverConfig } from './config.js';
 import { TtlCache } from './cache.js';
@@ -214,6 +215,12 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
       ...currentPoint,
       category: classifyPm25(currentPoint.pm25),
     },
+    sourceFingerprint: classifySourceFingerprint(
+      currentPoint.pm25,
+      currentPoint.pm10,
+      currentPoint.no2,
+      currentPoint.co,
+    ),
     dailyPeakPm25: Math.max(...hourly.map((h) => h.pm25)),
     dailyLowPm25: Math.min(...hourly.map((h) => h.pm25)),
     inversionSummary,
@@ -364,6 +371,12 @@ export async function fetchAirQualitySnapshot(
         ...currentPoint,
         category: classifyPm25(currentPoint.pm25),
       },
+      sourceFingerprint: classifySourceFingerprint(
+        currentPoint.pm25,
+        currentPoint.pm10,
+        currentPoint.no2,
+        currentPoint.co,
+      ),
       dailyPeakPm25: Math.max(...merged.map((h) => h.pm25)),
       dailyLowPm25: Math.min(...merged.map((h) => h.pm25)),
       inversionSummary,

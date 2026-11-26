@@ -1,6 +1,7 @@
 import React from 'react';
-import { Wind, Layers, Thermometer, ShieldAlert } from 'lucide-react';
+import { Wind, Layers, Thermometer, ShieldAlert, FlaskConical } from 'lucide-react';
 import type { AirQualitySnapshot, ExposureAudit } from '@shared/types';
+import { classifySourceFingerprint } from '@shared/aqi';
 
 interface ObservatoryHeroProps {
   snapshot: AirQualitySnapshot;
@@ -13,6 +14,9 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
 }) => {
   const { current, ventilationWindows } = snapshot;
   const bestWindow = ventilationWindows[0];
+  const fingerprint =
+    snapshot.sourceFingerprint ??
+    classifySourceFingerprint(current.pm25, current.pm10, current.no2, current.co);
 
   const inversionBadge =
     current.inversionRisk === 'trapped'
@@ -35,8 +39,8 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
 
   return (
     <section className="observatory-hero">
-      {/* Left: Outdoor Telemetry Bulletin */}
-      <div className="card" style={{ padding: 22 }}>
+      {/* Left: Ambient Telemetry + Chemical Source Attribution */}
+      <div className="card" style={{ padding: 20 }}>
         <div
           style={{
             display: 'flex',
@@ -56,13 +60,13 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
                 color: 'var(--text-muted)',
               }}
             >
-              Ambient Station Telemetry ·{' '}
+              Airshed Diagnostics ·{' '}
               {snapshot.source === 'open-meteo'
-                ? 'Live Open-Meteo Copernicus'
+                ? 'Live Copernicus Telemetry'
                 : 'Offline Model Snapshot'}
             </div>
-            <h2 style={{ fontSize: 28, marginTop: 4 }}>
-              {snapshot.location.name} Airshed Status
+            <h2 style={{ fontSize: 'clamp(22px, 2.4vw, 28px)', marginTop: 4 }}>
+              {snapshot.location.name} Smog &amp; Source Fingerprint
             </h2>
           </div>
 
@@ -80,15 +84,19 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
 
         <div
           className="grid-4"
-          style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-hairline)' }}
+          style={{
+            marginTop: 16,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-hairline)',
+          }}
         >
           <div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-              OUTDOOR PM2.5
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
+              OUTDOOR PM₂.₅
             </div>
             <div
               className="mono"
-              style={{ fontSize: 28, fontWeight: 600, color: current.category.color }}
+              style={{ fontSize: 27, fontWeight: 600, color: current.category.color }}
             >
               {current.pm25}
               <span style={{ fontSize: 12, marginLeft: 4, color: 'var(--text-muted)' }}>
@@ -101,10 +109,10 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
           </div>
 
           <div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-              MIXING HEIGHT (PBL)
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
+              MIXING LID (PBL)
             </div>
-            <div className="mono" style={{ fontSize: 24, fontWeight: 600, marginTop: 3 }}>
+            <div className="mono" style={{ fontSize: 23, fontWeight: 600, marginTop: 3 }}>
               {current.boundaryLayerM}
               <span style={{ fontSize: 12, marginLeft: 4, color: 'var(--text-muted)' }}>
                 m
@@ -126,10 +134,10 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
           </div>
 
           <div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
               WIND &amp; TEMP
             </div>
-            <div className="mono" style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>
+            <div className="mono" style={{ fontSize: 21, fontWeight: 600, marginTop: 4 }}>
               {current.windSpeedKmh}
               <span style={{ fontSize: 11.5, marginLeft: 3, color: 'var(--text-muted)' }}>
                 km/h
@@ -151,28 +159,71 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
           </div>
 
           <div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-              CO-POLLUTANTS
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
+              TRACERS (NO₂ / CO)
             </div>
-            <div className="mono" style={{ fontSize: 14, fontWeight: 600, marginTop: 6 }}>
+            <div className="mono" style={{ fontSize: 13.5, fontWeight: 600, marginTop: 6 }}>
               NO₂ {current.no2} µg/m³
             </div>
-            <div className="mono" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            <div className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
               PM₁₀ {current.pm10} µg/m³
             </div>
             <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              O₃ {current.o3} µg/m³
+              CO {current.co} µg/m³
             </div>
           </div>
         </div>
 
+        {/* Source Attribution Box — differentiates from generic weather/AQI widgets */}
         <div
           style={{
-            marginTop: 16,
+            marginTop: 14,
             padding: '11px 14px',
             borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-strong)',
+            background: 'var(--bg-paper)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontWeight: 700,
+                fontSize: 13,
+              }}
+            >
+              <FlaskConical size={15} color="var(--accent-terracotta)" />
+              Likely Smog Regime: {fingerprint.label}
+            </span>
+            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              PM₂.₅/PM₁₀ = {fingerprint.pm25ToPm10Ratio}
+            </span>
+          </div>
+          <p style={{ margin: '5px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            {fingerprint.explanation}{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>
+              {fingerprint.bestCountermeasure}
+            </strong>
+          </p>
+        </div>
+
+        <div
+          style={{
+            marginTop: 10,
+            padding: '10px 13px',
+            borderRadius: 'var(--radius-md)',
             background: 'var(--bg-surface-muted)',
-            fontSize: 13.5,
+            fontSize: 13,
             color: 'var(--text-secondary)',
           }}
         >
@@ -181,8 +232,17 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
         </div>
       </div>
 
-      {/* Right: Household Effective Dose & Ventilation Verdict */}
-      <div className="card" style={{ padding: 22, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      {/* Right: Indoor Exposure vs Outdoor + Daily Lung Dose Summary + Ventilation Verdict */}
+      <div
+        className="card"
+        style={{
+          padding: 20,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
         <div>
           <div
             style={{
@@ -193,15 +253,15 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
               color: 'var(--text-muted)',
             }}
           >
-            Your Indoor Breathing Zone vs. Street Air
+            Indoor Breathing Zone vs. Street Air
           </div>
 
           <div
             style={{
               display: 'grid',
               gridTemplateColumns: '1fr 1fr',
-              gap: 14,
-              marginTop: 14,
+              gap: 12,
+              marginTop: 12,
             }}
           >
             <div
@@ -212,10 +272,10 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
                 background: 'var(--bg-paper)',
               }}
             >
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>
                 UNMITIGATED INDOORS
               </div>
-              <div className="mono" style={{ fontSize: 25, fontWeight: 600, marginTop: 4 }}>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 600, marginTop: 4 }}>
                 {audit.baselineIndoorPm25}
                 <span style={{ fontSize: 11.5, marginLeft: 3 }}>µg/m³</span>
               </div>
@@ -232,13 +292,13 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
                 background: 'var(--accent-pine-soft)',
               }}
             >
-              <div style={{ fontSize: 11.5, color: 'var(--accent-pine)', fontWeight: 700 }}>
-                WITH YOUR ACTIVE CHOICES
+              <div style={{ fontSize: 11, color: 'var(--accent-pine)', fontWeight: 700 }}>
+                WITH YOUR CHOICES
               </div>
               <div
                 className="mono"
                 style={{
-                  fontSize: 25,
+                  fontSize: 24,
                   fontWeight: 700,
                   color: 'var(--accent-pine)',
                   marginTop: 4,
@@ -252,12 +312,50 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
               </div>
             </div>
           </div>
+
+          {audit.lungDose && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-surface)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  24H INHALED LUNG DOSE
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  Down from{' '}
+                  <span className="mono">{audit.lungDose.baselineTotalUgDay} µg</span> to{' '}
+                  <strong className="mono" style={{ color: 'var(--accent-pine)' }}>
+                    {audit.lungDose.mitigatedTotalUgDay} µg/day
+                  </strong>
+                </div>
+              </div>
+              <span
+                className="pill mono"
+                style={{
+                  background: 'var(--accent-pine-soft)',
+                  color: 'var(--accent-pine)',
+                }}
+              >
+                -{audit.lungDose.doseReductionPct}% burden
+              </span>
+            </div>
+          )}
         </div>
 
         <div
           style={{
-            marginTop: 16,
-            padding: 14,
+            padding: 13,
             borderRadius: 'var(--radius-md)',
             border: '1px solid var(--border-hairline)',
             background:
@@ -287,7 +385,7 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
               ? `${bestWindow.startLabel} – ${bestWindow.endLabel}`
               : 'Keep Sealed'}
           </div>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+          <p style={{ margin: '5px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>
             {bestWindow?.summary ??
               'Keep exterior windows sealed and rely on indoor particle filtration.'}
           </p>
@@ -296,4 +394,3 @@ export const ObservatoryHero: React.FC<ObservatoryHeroProps> = ({
     </section>
   );
 };
-

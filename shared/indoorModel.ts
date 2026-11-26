@@ -5,6 +5,9 @@ import type {
   HourlyPoint,
   HouseholdProfile,
   HousingSeal,
+  LungDoseBreakdown,
+  MaskType,
+  OutdoorExertion,
 } from './types.js';
 
 export const BERKELEY_EARTH_UG_PER_CIGARETTE = 22;
@@ -34,6 +37,81 @@ const COOKING_SPIKE_UG: Record<CookingFuel, number> = {
   gas_lpg: 24,
   biomass_wood: 115,
 };
+
+// U.S. EPA Exposure Factors Handbook minute-ventilation (m3/hour)
+const RESTING_SLEEP_M3H = 0.36; // 6 L/min
+const HOME_LIGHT_M3H = 0.54; // 9 L/min
+const OUTDOOR_EXERTION_M3H: Record<OutdoorExertion, { rate: number; label: string }> = {
+  light_commute: { rate: 0.54, label: 'Light / Transit (9 L/min)' },
+  walking: { rate: 1.2, label: 'Walking (20 L/min)' },
+  cycling_run: { rate: 3.0, label: 'Cycling / Jogging (50 L/min)' },
+};
+
+const MASK_PENETRATION: Record<MaskType, { factor: number; label: string }> = {
+  none: { factor: 1.0, label: 'No Mask' },
+  surgical_cloth: { factor: 0.65, label: 'Surgical / Cloth (~35% cut)' },
+  n95_kn95: { factor: 0.1, label: 'Fitted N95 / KN95 (~90% cut)' },
+};
+
+export function calculateLungDose(
+  outdoorPm25: number,
+  baselineAmbientIndoor: number,
+  mitigatedAmbientIndoor: number,
+  baselineCookingIndoor: number,
+  mitigatedCookingIndoor: number,
+  profile: HouseholdProfile,
+): LungDoseBreakdown {
+  const outdoorMins = Math.max(0, Math.min(240, profile.outdoorMinutesPerDay ?? 45));
+  const outdoorHours = outdoorMins / 60;
+  const sleepHours = 8;
+  const cookingHours = 1.5;
+  const homeDayHours = Math.max(1, 24 - sleepHours - outdoorHours - cookingHours);
+
+  const exertion = OUTDOOR_EXERTION_M3H[profile.outdoorExertion ?? 'walking'];
+  const mask = MASK_PENETRATION[profile.maskType ?? 'none'];
+
+  const sleepBase = Math.round(baselineAmbientIndoor * RESTING_SLEEP_M3H * sleepHours);
+  const sleepMit = Math.round(mitigatedAmbientIndoor * RESTING_SLEEP_M3H * sleepHours);
+
+  const homeBase = Math.round(baselineAmbientIndoor * HOME_LIGHT_M3H * homeDayHours);
+  const homeMit = Math.round(mitigatedAmbientIndoor * HOME_LIGHT_M3H * homeDayHours);
+
+  const cookBase = Math.round(
+    (baselineAmbientIndoor + baselineCookingIndoor * 3.5) * HOME_LIGHT_M3H * cookingHours,
+  );
+  const cookMit = Math.round(
+    (mitigatedAmbientIndoor + mitigatedCookingIndoor * 3.5) * HOME_LIGHT_M3H * cookingHours,
+  );
+
+  // Baseline assumes unmasked exposure; mitigated applies chosen mask factor
+  const outBase = Math.round(outdoorPm25 * exertion.rate * outdoorHours);
+  const outMit = Math.round(outdoorPm25 * exertion.rate * outdoorHours * mask.factor);
+
+  const baselineTotalUgDay = sleepBase + homeBase + cookBase + outBase;
+  const mitigatedTotalUgDay = sleepMit + homeMit + cookMit + outMit;
+  const doseReductionPct =
+    baselineTotalUgDay > 0
+      ? Math.max(
+          0,
+          Math.round(((baselineTotalUgDay - mitigatedTotalUgDay) / baselineTotalUgDay) * 100),
+        )
+      : 0;
+
+  return {
+    outdoorMinutes: outdoorMins,
+    exertionLabel: exertion.label,
+    maskLabel: mask.label,
+    baselineTotalUgDay,
+    mitigatedTotalUgDay,
+    doseReductionPct,
+    segments: [
+      { label: 'Sleep (8h)', baselineUg: sleepBase, mitigatedUg: sleepMit },
+      { label: 'Home Daytime', baselineUg: homeBase, mitigatedUg: homeMit },
+      { label: 'Cooking Meals', baselineUg: cookBase, mitigatedUg: cookMit },
+      { label: `Outdoors (${outdoorMins}m)`, baselineUg: outBase, mitigatedUg: outMit },
+    ],
+  };
+}
 
 export function m3hToCfm(m3h: number): number {
   return Math.round(m3h / 1.699);
@@ -172,14 +250,22 @@ export function auditIndoorExposure(
   const effectiveCookingBaseline = baselineSpike * baseFilterFactor;
   const effectiveCookingMitigated = mitigatedSpike * mitigatedFilterFactor;
 
+  const baselineAmbientIndoor = outdoorPm25 * baseIo * baseFilterFactor;
+  const mitigatedAmbientIndoor = outdoorPm25 * mitigatedIo * mitigatedFilterFactor;
+
   const baselineIndoorPm25 =
-    Math.round((outdoorPm25 * baseIo * baseFilterFactor + effectiveCookingBaseline) * 10) /
-    10;
+    Math.round((baselineAmbientIndoor + effectiveCookingBaseline) * 10) / 10;
   const effectiveIndoorPm25 =
-    Math.round(
-      (outdoorPm25 * mitigatedIo * mitigatedFilterFactor + effectiveCookingMitigated) *
-        10,
-    ) / 10;
+    Math.round((mitigatedAmbientIndoor + effectiveCookingMitigated) * 10) / 10;
+
+  const lungDose = calculateLungDose(
+    outdoorPm25,
+    baselineAmbientIndoor,
+    mitigatedAmbientIndoor,
+    effectiveCookingBaseline,
+    effectiveCookingMitigated,
+    profile,
+  );
 
   const effectiveIoRatio =
     outdoorPm25 > 0
@@ -220,6 +306,7 @@ export function auditIndoorExposure(
     cigarettesPerDayMitigatedIndoor:
       Math.round((effectiveIndoorPm25 / BERKELEY_EARTH_UG_PER_CIGARETTE) * 10) / 10,
     who24hMultiple: Math.round((effectiveIndoorPm25 / 15) * 10) / 10,
+    lungDose,
     hourlyComparison,
   };
 }

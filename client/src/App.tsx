@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import type {
   AirQualitySnapshot,
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
 } from '@shared/types';
+import { evaluateActivityVerdicts } from '@shared/aqi';
 import {
   buildRecommendationsAndLedger,
   DEFAULT_HOUSEHOLD_PROFILE,
@@ -24,6 +26,7 @@ import { ImpactLedgerBar } from './components/ImpactLedgerBar';
 import { ActionCatalogPanel } from './components/ActionCatalogPanel';
 import { GenAiBriefingPanel } from './components/GenAiBriefingPanel';
 import { CommunityBulletin } from './components/CommunityBulletin';
+import { LungDoseAndDecisions } from './components/LungDoseAndDecisions';
 
 type WorkspaceTab = 'briefing' | 'indoor' | 'actions' | 'community';
 
@@ -53,6 +56,7 @@ export const App: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [serverKeyConfigured, setServerKeyConfigured] = useState(false);
   const [sessionGeminiKey, setSessionGeminiKey] = useState('');
+  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
 
   useEffect(() => {
     void fetchHealth()
@@ -122,6 +126,14 @@ export const App: React.FC = () => {
   const effectiveAudit = localComputed?.audit ?? plan?.audit;
   const effectiveLedger = localComputed?.ledger ?? plan?.ledger;
   const effectiveRecs = localComputed?.recommendations ?? plan?.recommendations ?? [];
+  const activityVerdicts = useMemo(() => {
+    if (!snapshot || !effectiveAudit) return [];
+    return evaluateActivityVerdicts(
+      snapshot,
+      profile,
+      effectiveAudit.effectiveIndoorPm25,
+    );
+  }, [snapshot, profile, effectiveAudit]);
 
   return (
     <div>
@@ -193,12 +205,38 @@ export const App: React.FC = () => {
             <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
             <ImpactLedgerBar ledger={effectiveLedger} />
 
-            <div className="workspace-split" style={{ marginTop: 20 }}>
-              <HouseholdProfileForm profile={profile} onChange={setProfile} />
+            {/* Mobile drawer toggle so phone users see charts & AI before form fields */}
+            <div className="mobile-profile-bar no-print">
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Profile: <strong>{profile.householdSize} people</strong> ·{' '}
+                {profile.housingSeal} home · {profile.cookingFuel.replace(/_/g, '/')}
+              </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setMobileProfileOpen((v) => !v)}
+              >
+                <SlidersHorizontal size={14} />
+                {mobileProfileOpen ? 'Hide Home Profile' : 'Edit Home Profile'}
+              </button>
+            </div>
+
+            <div className="workspace-split" style={{ marginTop: 18 }}>
+              <div
+                className={`sidebar-desktop ${mobileProfileOpen ? '' : 'sidebar-collapsed-mobile'}`}
+              >
+                <HouseholdProfileForm profile={profile} onChange={setProfile} />
+              </div>
 
               <div style={{ display: 'grid', gap: 18 }}>
                 {activeTab === 'briefing' && (
                   <>
+                    <LungDoseAndDecisions
+                      verdicts={activityVerdicts}
+                      audit={effectiveAudit}
+                      profile={profile}
+                      onChangeProfile={setProfile}
+                    />
                     <InversionChart
                       hourly={snapshot.hourly}
                       exposureCurve={effectiveAudit.hourlyComparison}

@@ -29,6 +29,19 @@ For communicating acute and chronic risk to families in intuitive terms:
 $$\text{Cigarettes/day equivalent} \approx \frac{\text{24h Effective }\text{PM}_{2.5}\ (\mu\text{g/m}^3)}{22}$$
 *Source: Richard & Elizabeth Muller, Berkeley Earth.* Crucially, raw outdoor $\text{PM}_{2.5}$ overstates or understates real intake depending on how much time a family spends indoors and what their **Indoor/Outdoor (I/O) ratio** is.
 
+### 1.4 Chemical Source Attribution ($\text{PM}_{2.5}/\text{PM}_{10}$ + $\text{NO}_2$/$\text{CO}$)
+Ambient $\text{PM}_{2.5}$ alone does not distinguish vehicle/heating smoke from coarse mineral dust:
+- **$\text{PM}_{2.5}/\text{PM}_{10} \ge 0.60$ (with elevated $\text{NO}_2$ or $\text{CO}$):** Combustion-dominated winter smog (tailpipes, space heating, biomass burning, secondary nitrates/sulfates). Requires electrostatic MERV-13/HEPA filtration and fitted N95/KF94 capture.
+- **$\text{PM}_{2.5}/\text{PM}_{10} \le 0.42$:** Coarse dust regime (road dust resuspension, construction, dry soil). Damp mopping, entryway mats, and street-side window sealing are disproportionately effective.
+
+### 1.5 U.S. EPA Minute-Ventilation Respiratory Lung Dose
+Inhaled particulate mass ($\mu\text{g/day}$) depends on **concentration $\times$ minute ventilation ($V_E$) $\times$ duration $\times$ mask penetration**:
+- **Sleep / Resting:** $\sim 6\text{ L/min}$ ($0.36\text{ m}^3/\text{h}$)
+- **Home Light Activity:** $\sim 9\text{ L/min}$ ($0.54\text{ m}^3/\text{h}$)
+- **Brisk Walking:** $\sim 20\text{ L/min}$ ($1.20\text{ m}^3/\text{h}$)
+- **Cycling / Jogging:** $\sim 50\text{ L/min}$ ($3.00\text{ m}^3/\text{h}$) — roughly **8× resting intake**
+- **Real-World Respirator Fit:** Fitted N95/KN95 cuts particle intake by **~90%** ($\eta \approx 0.90$ accounting for minor fit leakage), compared to **~35%** for loose surgical/cloth masks.
+
 ---
 
 ## 2. Indoor Air Quality Physics & Interventions

@@ -1,7 +1,11 @@
 import type {
+  ActivityVerdict,
+  AirQualitySnapshot,
   AqiCategory,
   HourlyPoint,
+  HouseholdProfile,
   InversionRisk,
+  SourceFingerprint,
   VentilationWindow,
 } from './types.js';
 
@@ -258,5 +262,142 @@ export function analyzeVentilationWindows(hourly: HourlyPoint[]): {
     inversionSummary,
     ventilationWindows: windows.slice(0, 2),
   };
+}
+
+/**
+ * Differentiates winter combustion smog vs coarse road/mineral dust using PM2.5/PM10 ratio and NO2/CO tracers.
+ */
+export function classifySourceFingerprint(
+  pm25: number,
+  pm10: number,
+  no2: number,
+  co: number,
+): SourceFingerprint {
+  const safePm10 = Math.max(1, pm10);
+  const ratio = Math.round((pm25 / safePm10) * 100) / 100;
+
+  if (ratio >= 0.6 || (no2 >= 45 && ratio >= 0.5) || co >= 900) {
+    return {
+      pm25ToPm10Ratio: ratio,
+      regime: 'combustion_smog',
+      label: 'Combustion & Secondary Winter Smog',
+      explanation: `PM2.5/PM10 ratio is ${ratio} with NO₂ ${no2} µg/m³ and CO ${co} µg/m³ — fine carbonaceous particles from tailpipes, space heating, or biomass burning dominate.`,
+      bestCountermeasure:
+        'Cloth masks leak ultrafines; prioritize MERV-13/HEPA indoor recirculation and fitted N95/KF94 respirators outside.',
+    };
+  }
+
+  if (ratio <= 0.42) {
+    return {
+      pm25ToPm10Ratio: ratio,
+      regime: 'coarse_dust',
+      label: 'Coarse Road & Mineral Dust',
+      explanation: `PM2.5/PM10 ratio is ${ratio} — heavier dust/resuspension particles (2.5–10 µm) dominate over fine combustion smoke.`,
+      bestCountermeasure:
+        'Entryway shoe mats, damp microfiber mopping, and closing street-facing windows sharply cut dust intake.',
+    };
+  }
+
+  return {
+    pm25ToPm10Ratio: ratio,
+    regime: 'mixed_urban',
+    label: 'Mixed Urban Traffic & Dust',
+    explanation: `PM2.5/PM10 ratio is ${ratio} with NO₂ ${no2} µg/m³ — a blend of vehicle exhaust, heating plumes, and resuspended road dust.`,
+    bestCountermeasure:
+      'Combine window draft sealing, vented cooking exhaust, and afternoon-only window purging.',
+  };
+}
+
+/**
+ * Generates instant right-now activity decisions grounded in live telemetry and household vulnerability.
+ */
+export function evaluateActivityVerdicts(
+  snapshot: AirQualitySnapshot,
+  profile: HouseholdProfile,
+  effectiveIndoorPm25: number,
+): ActivityVerdict[] {
+  const { pm25, boundaryLayerM, inversionRisk } = snapshot.current;
+  const hasSensitive = profile.vulnerableGroups.some(
+    (g) => g === 'children' || g === 'seniors' || g === 'respiratory',
+  );
+  const hasN95 = profile.maskType === 'n95_kn95';
+  const bestWindow = snapshot.ventilationWindows[0];
+
+  const schoolWalkStatus: ActivityVerdict['status'] =
+    pm25 <= 35 || (pm25 <= 75 && hasN95 && !hasSensitive)
+      ? 'safe'
+      : pm25 <= 115 || (pm25 <= 165 && hasN95)
+        ? 'caution'
+        : 'avoid';
+
+  const exerciseStatus: ActivityVerdict['status'] =
+    pm25 <= 25
+      ? 'safe'
+      : pm25 <= 55 && !hasSensitive
+        ? 'caution'
+        : 'avoid';
+
+  const windowStatus: ActivityVerdict['status'] =
+    pm25 <= 28 && boundaryLayerM >= 450
+      ? 'safe'
+      : bestWindow?.rating === 'optimal' || bestWindow?.rating === 'brief'
+        ? 'caution'
+        : 'avoid';
+
+  const unventedCookingStatus: ActivityVerdict['status'] =
+    profile.cookingFuel === 'induction_electric'
+      ? 'safe'
+      : profile.hasVentedRangeHood
+        ? 'caution'
+        : 'avoid';
+
+  return [
+    {
+      id: 'school_walk',
+      activity: 'School Run / Brisk Walk',
+      status: schoolWalkStatus,
+      guidance:
+        schoolWalkStatus === 'safe'
+          ? 'Normal walking pace is fine right now.'
+          : schoolWalkStatus === 'caution'
+            ? hasN95
+              ? 'Keep brisk pace short; fitted N95 cuts particle intake ~90%.'
+              : 'Shorten walk or wear a fitted N95/KF94; avoid busy intersections.'
+            : 'Use transit/carpool with cabin recirculation; wear N95 if walking is unavoidable.',
+    },
+    {
+      id: 'outdoor_cardio',
+      activity: 'Outdoor Jogging / Cycling',
+      status: exerciseStatus,
+      guidance:
+        exerciseStatus === 'safe'
+          ? 'Low ambient PM2.5 — outdoor cardio is safe.'
+          : exerciseStatus === 'caution'
+            ? 'Vigorous exercise multiplies breathing volume 5–8×; keep effort light.'
+            : `Move workouts indoors (${effectiveIndoorPm25} µg/m³ vs ${pm25} µg/m³ outside).`,
+    },
+    {
+      id: 'open_windows',
+      activity: 'Natural Window Flushing',
+      status: windowStatus,
+      guidance:
+        windowStatus === 'safe'
+          ? 'Mixing height is healthy — safe to cross-ventilate.'
+          : windowStatus === 'caution'
+            ? `Wait for ${bestWindow?.startLabel ?? 'afternoon lift'} for a brief 5–10 min purge, then re-seal.`
+            : `${inversionRisk === 'trapped' ? 'Thermal inversion active' : 'High ambient PM2.5'} — keep windows sealed and recirculate filtered air.`,
+    },
+    {
+      id: 'cooking_exhaust',
+      activity: 'Stovetop Cooking',
+      status: unventedCookingStatus,
+      guidance:
+        unventedCookingStatus === 'safe'
+          ? 'Electric/induction keeps indoor NO₂ near zero; still vent oil frying smoke.'
+          : unventedCookingStatus === 'caution'
+            ? 'Pre-start your vented hood 3 min early and keep pot lids on.'
+            : 'Avoid high-smoke searing today; boil water electrically and crack kitchen exhaust.',
+    },
+  ];
 }
 

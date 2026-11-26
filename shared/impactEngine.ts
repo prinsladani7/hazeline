@@ -25,6 +25,9 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   burnsGardenWaste: false,
   budgetTier: 'low_budget',
   filtrationSetup: 'none',
+  outdoorMinutesPerDay: 45,
+  outdoorExertion: 'walking',
+  maskType: 'none',
 };
 
 const BUDGET_RANK: Record<HouseholdProfile['budgetTier'], number> = {

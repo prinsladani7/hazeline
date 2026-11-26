@@ -57,6 +57,42 @@ describe('Indoor air quality physics model', () => {
     expect(mitigated.cigarettesPerDayMitigatedIndoor).toBeLessThan(
       baseline.cigarettesPerDayBaselineIndoor,
     );
+    expect(mitigated.lungDose).toBeDefined();
+    expect(mitigated.lungDose!.mitigatedTotalUgDay).toBeLessThan(
+      baseline.lungDose!.baselineTotalUgDay,
+    );
+  });
+
+  it('quantifies high exertion multiplier and fitted N95 lung-dose protection', () => {
+    const runnerUnmasked = auditIndoorExposure(
+      140,
+      [sampleHour],
+      {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        outdoorMinutesPerDay: 60,
+        outdoorExertion: 'cycling_run',
+        maskType: 'none',
+      },
+      [],
+    );
+    const runnerN95 = auditIndoorExposure(
+      140,
+      [sampleHour],
+      {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        outdoorMinutesPerDay: 60,
+        outdoorExertion: 'cycling_run',
+        maskType: 'n95_kn95',
+      },
+      [],
+    );
+
+    const outdoorBase = runnerUnmasked.lungDose!.segments[3]!.baselineUg;
+    const outdoorMasked = runnerN95.lungDose!.segments[3]!.mitigatedUg;
+    expect(outdoorMasked).toBeCloseTo(outdoorBase * 0.1, 0);
+    expect(runnerN95.lungDose!.mitigatedTotalUgDay).toBeLessThan(
+      runnerUnmasked.lungDose!.baselineTotalUgDay * 0.72,
+    );
   });
 });
 
