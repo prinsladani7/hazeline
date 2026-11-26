@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import {
+  SlidersHorizontal,
+  Wind,
+  Compass,
+  Fan,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import type {
   AirQualitySnapshot,
   HouseholdProfile,
@@ -139,29 +146,35 @@ export const App: React.FC = () => {
       <header className="masthead sticky-top no-print">
         <div className="container-xl py-2 py-md-3">
           <div className="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
-            <div className="d-flex align-items-baseline gap-2 flex-wrap">
-              <span className="brand-title">HazeLine</span>
-              <span className="brand-kicker d-none d-sm-inline">
-                Winter Smog &amp; Household Clean-Air Observatory
+            <div className="d-flex align-items-center gap-2">
+              <span className="brand-logo-box" aria-hidden="true">
+                <Wind size={20} />
               </span>
+              <div>
+                <div className="brand-title">HazeLine</div>
+                <div className="brand-kicker d-none d-sm-block">
+                  Family Smog &amp; Clean-Air Guide
+                </div>
+              </div>
             </div>
 
             <nav aria-label="Primary sections">
               <ul className="nav nav-pills nav-pills-scroll gap-1 mb-0">
                 {(
                   [
-                    ['briefing', 'Daily Briefing & AI'],
-                    ['indoor', 'Indoor Air Lab'],
-                    ['actions', 'Choices & Alternatives'],
-                    ['community', 'Community Bulletin'],
-                  ] as Array<[WorkspaceTab, string]>
-                ).map(([tabKey, label]) => (
+                    ['briefing', 'Daily Guide & AI', Compass],
+                    ['indoor', 'Home Air Lab', Fan],
+                    ['actions', 'Habits & Swaps', Sparkles],
+                    ['community', 'Block Sheet', Users],
+                  ] as Array<[WorkspaceTab, string, React.ComponentType<{ size?: number }>]>
+                ).map(([tabKey, label, TabIcon]) => (
                   <li key={tabKey} className="nav-item">
                     <button
                       type="button"
                       className={`nav-link ${activeTab === tabKey ? 'active' : ''}`}
                       onClick={() => setActiveTab(tabKey)}
                     >
+                      <TabIcon size={15} />
                       {label}
                     </button>
                   </li>
