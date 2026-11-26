@@ -1,0 +1,209 @@
+export type AqiBand =
+  | 'Good'
+  | 'Moderate'
+  | 'Sensitive'
+  | 'Unhealthy'
+  | 'Very Unhealthy'
+  | 'Hazardous';
+
+export interface AqiCategory {
+  band: AqiBand;
+  aqi: number;
+  color: string;
+  bgTint: string;
+  advisory: string;
+}
+
+export type InversionRisk = 'trapped' | 'moderate' | 'dispersing';
+
+export interface LocationTarget {
+  name: string;
+  country: string;
+  admin1?: string;
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+}
+
+export interface HourlyPoint {
+  time: string;
+  pm25: number;
+  pm10: number;
+  no2: number;
+  o3: number;
+  co: number;
+  usAqi: number;
+  europeanAqi: number;
+  temperatureC: number;
+  humidityPct: number;
+  windSpeedKmh: number;
+  boundaryLayerM: number;
+  inversionRisk: InversionRisk;
+}
+
+export interface VentilationWindow {
+  startIso: string;
+  endIso: string;
+  startLabel: string;
+  endLabel: string;
+  avgPm25: number;
+  avgBoundaryLayerM: number;
+  rating: 'optimal' | 'brief' | 'avoid';
+  summary: string;
+}
+
+export interface AirQualitySnapshot {
+  location: LocationTarget;
+  source: 'open-meteo' | 'fallback';
+  fetchedAt: string;
+  current: HourlyPoint & { category: AqiCategory };
+  dailyPeakPm25: number;
+  dailyLowPm25: number;
+  inversionSummary: string;
+  ventilationWindows: VentilationWindow[];
+  hourly: HourlyPoint[];
+}
+
+export type VulnerableGroup =
+  | 'children'
+  | 'seniors'
+  | 'respiratory'
+  | 'outdoor_workers';
+
+export type HousingSeal = 'drafty' | 'standard' | 'tight';
+export type CookingFuel = 'gas_lpg' | 'induction_electric' | 'biomass_wood';
+export type HeatingSource =
+  | 'gas_boiler'
+  | 'heat_pump'
+  | 'electric_space'
+  | 'wood_coal'
+  | 'none';
+export type CommuteMode =
+  | 'gas_car'
+  | 'diesel_car'
+  | 'public_transit'
+  | 'two_wheeler'
+  | 'walk_cycle'
+  | 'remote';
+export type BudgetTier = 'zero_cost' | 'low_budget' | 'moderate_upgrade';
+export type FiltrationSetup =
+  | 'none'
+  | 'single_hepa'
+  | 'corsi_rosenthal'
+  | 'whole_home_merv13';
+
+export interface HouseholdProfile {
+  householdSize: number;
+  vulnerableGroups: VulnerableGroup[];
+  housingSeal: HousingSeal;
+  roomAreaM2: number;
+  ceilingHeightM: number;
+  cookingFuel: CookingFuel;
+  hasVentedRangeHood: boolean;
+  heatingSource: HeatingSource;
+  commuteMode: CommuteMode;
+  weeklyCommuteKm: number;
+  usesDieselGenerator: boolean;
+  burnsGardenWaste: boolean;
+  budgetTier: BudgetTier;
+  filtrationSetup: FiltrationSetup;
+}
+
+export type ActionPillar = 'routine' | 'indoor' | 'alternative' | 'community';
+
+export interface ActionImpact {
+  personalPm25DeltaUg: number;
+  personalPm25ReductionPct: number;
+  neighborhoodPm25AvoidedGWeek: number;
+  co2eAvoidedKgMonth: number;
+  monthlyNetSavingsUsd: number;
+  upfrontCostUsd: number;
+  directImpactExplanation: string;
+}
+
+export interface InterventionAction {
+  id: string;
+  title: string;
+  pillar: ActionPillar;
+  effort: 'quick_habit' | 'weekend_project' | 'equipment_swap' | 'civic_action';
+  costTier: BudgetTier;
+  summary: string;
+  mechanism: string;
+  steps: string[];
+  applicabilityScore: number;
+  isRecommended: boolean;
+  impact: ActionImpact;
+}
+
+export interface HourlyExposurePoint {
+  time: string;
+  outdoorPm25: number;
+  baselineIndoorPm25: number;
+  mitigatedIndoorPm25: number;
+}
+
+export interface ExposureAudit {
+  outdoorPm25: number;
+  baselineIndoorPm25: number;
+  effectiveIndoorPm25: number;
+  cookingSpikePm25: number;
+  ioRatio: number;
+  totalCadrM3h: number;
+  totalCadrCfm: number;
+  requiredCadrM3h: number;
+  requiredCadrCfm: number;
+  ach: number;
+  cigarettesPerDayOutdoor: number;
+  cigarettesPerDayBaselineIndoor: number;
+  cigarettesPerDayMitigatedIndoor: number;
+  who24hMultiple: number;
+  hourlyComparison: HourlyExposurePoint[];
+}
+
+export interface ImpactLedger {
+  adoptedCount: number;
+  personalPm25AvoidedUg: number;
+  cigarettesAvoidedPerWeek: number;
+  neighborhoodPm25AvoidedGWeek: number;
+  co2eAvoidedKgMonth: number;
+  annualTreesEquivalent: number;
+  monthlyNetSavingsUsd: number;
+  upfrontInvestmentUsd: number;
+}
+
+export interface DailyScheduleSlot {
+  windowLabel: string;
+  priority: 'critical' | 'recommended' | 'optional';
+  title: string;
+  rationale: string;
+}
+
+export interface PlanSynthesis {
+  mode: 'gemini' | 'deterministic';
+  model: string;
+  headline: string;
+  situationDiagnosis: string;
+  impactNarrative: string;
+  dailySchedule: DailyScheduleSlot[];
+  communityCallout: string;
+}
+
+export interface PlanResponse {
+  audit: ExposureAudit;
+  ledger: ImpactLedger;
+  recommendations: InterventionAction[];
+  synthesis: PlanSynthesis;
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AssistantChatResponse {
+  mode: 'gemini' | 'deterministic';
+  model: string;
+  answer: string;
+  keyTakeaways: string[];
+  quantifiedImpact: string;
+}
