@@ -1,5 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import type { CelestialState, SkyAtmosphereState } from '../utils/skyTheme';
+import type {
+  CelestialState,
+  SkyAtmosphereState,
+  TimeOfDayPhase,
+} from '../utils/skyTheme';
 
 interface LiveSkyCanvasProps {
   atmosphere: SkyAtmosphereState;
@@ -16,22 +20,6 @@ interface StarNode {
   tint: string;
   isSparkler: boolean;
   sparkleOffset: number;
-}
-
-interface CloudPuff {
-  dx: number;
-  dy: number;
-  rx: number;
-  ry: number;
-  alpha: number;
-}
-
-interface CloudCluster {
-  xFrac: number;
-  yFrac: number;
-  scale: number;
-  speed: number;
-  puffs: CloudPuff[];
 }
 
 interface MeteorStreak {
@@ -61,37 +49,13 @@ function createStarField(count: number): StarNode[] {
     return {
       xFrac: seeded(1.3),
       yFrac: seeded(2.7) * 0.72,
-      radius: 0.7 + seeded(3.9) * 1.5,
+      radius: 0.7 + seeded(3.9) * 1.4,
       baseAlpha: 0.35 + seeded(5.1) * 0.65,
       twinkleSpeed: 0.7 + seeded(7.3) * 1.9,
       twinklePhase: seeded(9.7) * Math.PI * 2,
       tint: tints[idx % tints.length]!,
       isSparkler: idx % 10 === 0,
       sparkleOffset: seeded(11.3) * 18,
-    };
-  });
-}
-
-function createClouds(count: number): CloudCluster[] {
-  return Array.from({ length: count }, (_, idx) => {
-    const s = (k: number) => {
-      const v = Math.sin((idx + 3) * k * 19.37) * 29432.19;
-      return v - Math.floor(v);
-    };
-    const puffCount = 4 + (idx % 3);
-    const puffs: CloudPuff[] = Array.from({ length: puffCount }, (__, pIdx) => ({
-      dx: (pIdx - puffCount / 2) * 34 + (s(pIdx + 1) - 0.5) * 18,
-      dy: (s(pIdx + 5) - 0.5) * 16,
-      rx: 38 + s(pIdx + 9) * 34,
-      ry: 20 + s(pIdx + 13) * 16,
-      alpha: 0.36 + s(pIdx + 17) * 0.32,
-    }));
-    return {
-      xFrac: s(1.7),
-      yFrac: 0.08 + s(2.9) * 0.44,
-      scale: 0.75 + s(4.1) * 0.95,
-      speed: 0.005 + s(6.3) * 0.009,
-      puffs,
     };
   });
 }
@@ -112,7 +76,94 @@ function createRainDrops(count: number): RainDrop[] {
 }
 
 /**
- * Procedural 3D-lit photorealistic Moon sprite with maria seas, Tycho-like craters,
+ * Tileable multi-octave fractal Brownian motion (fBm) value noise
+ * to synthesize realistic billowy stratocumulus clouds along the top canopy.
+ */
+function tileHash(ix: number, iy: number, periodX: number): number {
+  const px = ((ix % periodX) + periodX) % periodX;
+  const h = Math.sin(px * 127.1 + iy * 311.7) * 43758.5453123;
+  return h - Math.floor(h);
+}
+
+function smoothNoise(x: number, y: number, periodX: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+
+  const a = tileHash(ix, iy, periodX);
+  const b = tileHash(ix + 1, iy, periodX);
+  const c = tileHash(ix, iy + 1, periodX);
+  const d = tileHash(ix + 1, iy + 1, periodX);
+
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function buildCloudCanopyCanvas(
+  phase: TimeOfDayPhase,
+  w = 640,
+  h = 210,
+): HTMLCanvasElement {
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return off;
+
+  const img = octx.createImageData(w, h);
+  const data = img.data;
+
+  // Color stops: lit highlight ridge vs shadowed cloud underside matched to sky phase
+  const palette =
+    phase === 'night'
+      ? { hi: [190, 206, 232], lo: [26, 36, 68] }
+      : phase === 'evening'
+        ? { hi: [253, 186, 136], lo: [54, 24, 78] }
+        : phase === 'morning'
+          ? { hi: [255, 247, 234], lo: [147, 174, 214] }
+          : { hi: [255, 255, 255], lo: [148, 189, 226] };
+
+  for (let py = 0; py < h; py++) {
+    const vFrac = py / h;
+    // Dense near top edge, wispy tapering toward bottom border (leaving a clean arch over Moon!)
+    const verticalEnvelope = Math.max(0, Math.pow(1 - vFrac, 1.38));
+
+    for (let px = 0; px < w; px++) {
+      const u = (px / w) * 6;
+      const v = (py / h) * 3.4;
+
+      // 4-octave periodic fBm noise (loops seamlessly horizontally across w)
+      const n1 = smoothNoise(u, v, 6);
+      const n2 = smoothNoise(u * 2, v * 2, 12);
+      const n3 = smoothNoise(u * 4, v * 4, 24);
+      const n4 = smoothNoise(u * 8, v * 8, 48);
+      const fbm = n1 * 0.52 + n2 * 0.27 + n3 * 0.14 + n4 * 0.07;
+
+      const density = Math.max(0, Math.min(1, (fbm - 0.32) * 2.15 * verticalEnvelope));
+      // Cloud illumination gradient: higher noise ridges catch silver moon/sunlight
+      const ridgeShade = smoothNoise(u * 2 + 0.15, v * 2 - 0.25, 12);
+      const lit = Math.max(0, Math.min(1, (fbm * 0.6 + ridgeShade * 0.4 - 0.35) * 2.2));
+
+      const rCol = palette.lo[0]! + (palette.hi[0]! - palette.lo[0]!) * lit;
+      const gCol = palette.lo[1]! + (palette.hi[1]! - palette.lo[1]!) * lit;
+      const bCol = palette.lo[2]! + (palette.hi[2]! - palette.lo[2]!) * lit;
+
+      const idx = (py * w + px) * 4;
+      data[idx] = Math.round(rCol);
+      data[idx + 1] = Math.round(gCol);
+      data[idx + 2] = Math.round(bCol);
+      data[idx + 3] = Math.round(density * 235);
+    }
+  }
+
+  octx.putImageData(img, 0, 0);
+  return off;
+}
+
+/**
+ * Procedural 3D-lit photorealistic Moon sprite with maria seas, craters,
  * terminator shadow shading matching `moonCycle` (Half <-> Full <-> Half), and earthshine.
  */
 function buildMoonSpriteCanvas(moonCycle: number, size = 160): HTMLCanvasElement {
@@ -127,25 +178,23 @@ function buildMoonSpriteCanvas(moonCycle: number, size = 160): HTMLCanvasElement
   const half = size / 2;
   const r = size * 0.44;
 
-  // Light direction from synodic cycle: 0=New(back), 0.25=FirstQtr(+X right), 0.5=Full(+Z front), 0.75=LastQtr(-X left)
   const theta = moonCycle * Math.PI * 2;
   const lx = Math.sin(theta);
   const ly = -0.1;
   const lz = -Math.cos(theta);
 
-  // Key lunar maria seas & bright craters (normalized disc coords)
   const maria: Array<[number, number, number, number]> = [
-    [-0.36, -0.18, 0.34, 0.26], // Oceanus Procellarum
-    [-0.08, -0.32, 0.22, 0.16], // Mare Imbrium
-    [0.24, -0.22, 0.19, 0.13], // Mare Serenitatis
-    [0.34, 0.04, 0.2, 0.14], // Mare Tranquillitatis
-    [0.48, -0.08, 0.12, 0.18], // Mare Crisium
-    [0.14, 0.24, 0.16, 0.1], // Mare Nectaris
+    [-0.36, -0.18, 0.34, 0.26],
+    [-0.08, -0.32, 0.22, 0.16],
+    [0.24, -0.22, 0.19, 0.13],
+    [0.34, 0.04, 0.2, 0.14],
+    [0.48, -0.08, 0.12, 0.18],
+    [0.14, 0.24, 0.16, 0.1],
   ];
   const craters: Array<[number, number, number, number]> = [
-    [-0.22, 0.52, 0.09, 0.22], // Tycho bright southern crater
-    [-0.28, -0.05, 0.075, 0.15], // Copernicus
-    [-0.42, 0.08, 0.06, 0.12], // Kepler
+    [-0.22, 0.52, 0.09, 0.22],
+    [-0.28, -0.05, 0.075, 0.15],
+    [-0.42, 0.08, 0.06, 0.12],
     [0.12, -0.08, 0.065, -0.08],
     [0.28, 0.32, 0.08, -0.07],
     [-0.04, 0.28, 0.07, 0.09],
@@ -167,7 +216,6 @@ function buildMoonSpriteCanvas(moonCycle: number, size = 160): HTMLCanvasElement
       const nx = dx;
       const ny = dy;
 
-      // Lunar surface albedo (highlands bright ~0.88, basaltic maria ~0.58)
       let albedo =
         0.84 +
         0.04 * Math.sin(nx * 19 + ny * 11) +
@@ -181,7 +229,6 @@ function buildMoonSpriteCanvas(moonCycle: number, size = 160): HTMLCanvasElement
         }
       }
 
-      // Micro-crater rim relief shading
       let reliefNx = nx;
       let reliefNy = ny;
       for (const [cx, cy, cr, bright] of craters) {
@@ -198,17 +245,14 @@ function buildMoonSpriteCanvas(moonCycle: number, size = 160): HTMLCanvasElement
 
       const nLen = Math.hypot(reliefNx, reliefNy, nz) || 1;
       const dot = (reliefNx * lx + reliefNy * ly + nz * lz) / nLen;
-      // Soft terminator roll-off + delicate earthshine on unlit side
       const sunlight = dot > 0 ? Math.pow(dot, 0.72) : Math.max(0, 0.06 + dot * 0.05);
       const earthshine = 0.085;
       const limbSoftness = Math.pow(nz, 0.18);
       const lum = Math.min(1, (sunlight + earthshine) * albedo * limbSoftness);
 
-      // Edge anti-aliasing
       const edgeDist = Math.sqrt(d2);
       const alpha = edgeDist > 0.96 ? Math.max(0, (1 - edgeDist) / 0.04) * 255 : 255;
 
-      // Natural warm silver-ivory lunar color temperature
       data[idx] = Math.round(Math.min(255, lum * 252));
       data[idx + 1] = Math.round(Math.min(255, lum * 249));
       data[idx + 2] = Math.round(Math.min(255, lum * 240));
@@ -224,7 +268,7 @@ const SKY_PALETTES = {
   morning: ['#2563eb', '#60a5fa', '#fde68a', '#fdba74'],
   afternoon: ['#0284c7', '#38bdf8', '#bae6fd', '#f0f9ff'],
   evening: ['#1e1b4b', '#581c87', '#c2410c', '#fb923c'],
-  night: ['#020617', '#0a132c', '#132247', '#1e3562'],
+  night: ['#111834', '#1d274b', '#222d54', '#162040'],
 } as const;
 
 export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
@@ -243,18 +287,20 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const stars = createStarField(150);
-    const cloudPool = createClouds(16);
+    const stars = createStarField(140);
     const rainPool = createRainDrops(70);
     const meteors: MeteorStreak[] = [];
 
     let cachedMoonSprite: HTMLCanvasElement | null = null;
     let cachedMoonCycle = -1;
 
+    const cloudSprites: Partial<Record<TimeOfDayPhase, HTMLCanvasElement>> = {};
+
     let width = window.innerWidth;
     let height = window.innerHeight;
     let animId = 0;
-    let nextMeteorAt = 2.0;
+    let nextMeteorAt = 2.4;
+    let cloudScroll = 0;
     const startMs = performance.now();
     let prevMs = startMs;
 
@@ -263,14 +309,18 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     function getMoonSprite(moonCycle: number): HTMLCanvasElement {
-      if (
-        !cachedMoonSprite ||
-        Math.abs(moonCycle - cachedMoonCycle) > 0.004
-      ) {
+      if (!cachedMoonSprite || Math.abs(moonCycle - cachedMoonCycle) > 0.004) {
         cachedMoonSprite = buildMoonSpriteCanvas(moonCycle, 168);
         cachedMoonCycle = moonCycle;
       }
       return cachedMoonSprite;
+    }
+
+    function getCloudCanopy(phase: TimeOfDayPhase): HTMLCanvasElement {
+      if (!cloudSprites[phase]) {
+        cloudSprites[phase] = buildCloudCanopyCanvas(phase, 640, 210);
+      }
+      return cloudSprites[phase]!;
     }
 
     function resizeCanvas() {
@@ -297,13 +347,18 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
 
-      if (cur.cloudDensity > 0.65) {
-        const veilAlpha = (cur.cloudDensity - 0.6) * 0.42;
-        ctx.fillStyle =
-          cur.phase === 'night' || cur.phase === 'evening'
-            ? `rgba(8, 12, 24, ${veilAlpha})`
-            : `rgba(148, 163, 184, ${veilAlpha * 0.7})`;
-        ctx.fillRect(0, 0, width, height);
+      // Soft horizon atmospheric glow beneath temperature hero (matches reference image)
+      if (cur.phase === 'night' || cur.phase === 'evening') {
+        const midX = width * 0.56;
+        const midY = height * 0.45;
+        const horizonGlow = ctx.createRadialGradient(midX, midY, 10, midX, midY, width * 0.26);
+        horizonGlow.addColorStop(0, 'rgba(203, 213, 225, 0.16)');
+        horizonGlow.addColorStop(0.5, 'rgba(148, 163, 184, 0.06)');
+        horizonGlow.addColorStop(1, 'rgba(148, 163, 184, 0)');
+        ctx.fillStyle = horizonGlow;
+        ctx.beginPath();
+        ctx.ellipse(midX, midY, width * 0.28, 38, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
@@ -315,7 +370,7 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       if (!ctx) return;
       if (cur.phase !== 'night' && cur.phase !== 'evening') return;
 
-      const skyClearFactor = Math.max(0.2, 1 - cur.cloudDensity * 0.72);
+      const skyClearFactor = Math.max(0.22, 1 - cur.cloudDensity * 0.72);
       const phaseVisibility = cur.phase === 'night' ? 1 : 0.48;
       const globalStarVis = skyClearFactor * phaseVisibility;
 
@@ -356,7 +411,7 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
 
       if (cur.phase === 'night' && cur.cloudDensity < 0.85 && !prefersReducedMotion) {
         if (tSec >= nextMeteorAt) {
-          nextMeteorAt = tSec + 3.6 + Math.random() * 4.4;
+          nextMeteorAt = tSec + 4.2 + Math.random() * 5.0;
           meteors.push({
             x: width * (0.15 + Math.random() * 0.65),
             y: height * (0.04 + Math.random() * 0.22),
@@ -410,30 +465,29 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       cel: CelestialState,
     ) {
       if (!ctx) return;
-      const clearVis = Math.max(0.34, 1 - cur.cloudDensity * 0.6);
+      const clearVis = Math.max(0.42, 1 - cur.cloudDensity * 0.45);
 
       if (cur.phase === 'night') {
-        // Real East (left) -> South (high center) -> West (right) Moon position
-        const arc = Math.max(0.06, Math.min(0.94, cel.moonArcProgress));
-        const mx = width * (0.14 + arc * 0.72);
-        const my = height * (0.38 - Math.sin(arc * Math.PI) * 0.24);
-        const r = Math.min(54, Math.max(34, width * 0.04));
+        // Moon poised below top cloud bank & sweeping East -> South -> West across sky
+        const arc = Math.max(0.08, Math.min(0.92, cel.moonArcProgress));
+        const mx = width * (0.28 + arc * 0.44);
+        const my = Math.max(122, height * (0.22 - Math.sin(arc * Math.PI) * 0.06));
+        const r = Math.min(34, Math.max(24, width * 0.028));
 
-        // Realistic multi-ring atmospheric lunar bloom proportional to illumination
         const illumScale = 0.25 + (cel.moonIlluminationPct / 100) * 0.75;
-        const halo = ctx.createRadialGradient(mx, my, r * 0.3, mx, my, r * 4.8);
-        halo.addColorStop(0, `rgba(226, 232, 240, ${0.42 * illumScale * clearVis})`);
-        halo.addColorStop(0.4, `rgba(147, 197, 253, ${0.15 * illumScale * clearVis})`);
+        const halo = ctx.createRadialGradient(mx, my, r * 0.25, mx, my, r * 4.5);
+        halo.addColorStop(0, `rgba(226, 232, 240, ${0.44 * illumScale * clearVis})`);
+        halo.addColorStop(0.45, `rgba(147, 197, 253, ${0.14 * illumScale * clearVis})`);
         halo.addColorStop(1, 'rgba(147, 197, 253, 0)');
         ctx.fillStyle = halo;
         ctx.beginPath();
-        ctx.arc(mx, my, r * 4.8, 0, Math.PI * 2);
+        ctx.arc(mx, my, r * 4.5, 0, Math.PI * 2);
         ctx.fill();
 
         const moonSprite = getMoonSprite(cel.moonCycle);
         ctx.save();
-        ctx.globalAlpha = 0.96 * clearVis;
-        const spriteDiameter = r * 2.28;
+        ctx.globalAlpha = 0.98 * clearVis;
+        const spriteDiameter = r * 2.3;
         ctx.drawImage(
           moonSprite,
           mx - spriteDiameter / 2,
@@ -445,20 +499,18 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
         return;
       }
 
-      // Realistic Sun positioned along East -> South -> West trajectory
-      const arc = Math.max(0.04, Math.min(0.96, cel.sunArcProgress));
-      const sx = width * (0.12 + arc * 0.76);
-      const sy = height * (0.43 - Math.sin(arc * Math.PI) * 0.29);
+      // Realistic Volumetric Corona Sun along East -> South -> West path
+      const arc = Math.max(0.05, Math.min(0.95, cel.sunArcProgress));
+      const sx = width * (0.14 + arc * 0.72);
+      const sy = height * (0.38 - Math.sin(arc * Math.PI) * 0.23);
       const r =
         cur.phase === 'evening'
-          ? Math.min(52, Math.max(32, width * 0.038))
-          : Math.min(44, Math.max(28, width * 0.032));
+          ? Math.min(48, Math.max(30, width * 0.036))
+          : Math.min(42, Math.max(26, width * 0.03));
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-
-      // Wide Rayleigh atmospheric scatter corona
-      const outerR = r * 6.8;
+      const outerR = r * 6.5;
       const scatter = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, outerR);
       if (cur.phase === 'evening') {
         scatter.addColorStop(0, `rgba(255, 214, 153, ${0.62 * clearVis})`);
@@ -478,7 +530,6 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       ctx.arc(sx, sy, outerR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Volumetric solar light shafts
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(tSec * 0.03);
@@ -501,22 +552,8 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
         ctx.fill();
       }
       ctx.restore();
-
-      // Subtle optical camera flare orbs toward viewport center
-      const cx = width * 0.5;
-      const cy = height * 0.52;
-      for (const frac of [0.35, 0.62, 1.15]) {
-        const fx = sx + (cx - sx) * frac;
-        const fy = sy + (cy - sy) * frac;
-        const fr = r * (0.28 + frac * 0.25);
-        ctx.fillStyle = `rgba(255, 237, 213, ${0.075 * clearVis})`;
-        ctx.beginPath();
-        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-        ctx.fill();
-      }
       ctx.restore();
 
-      // Solar photosphere disc with natural limb darkening
       const core = ctx.createRadialGradient(sx, sy, 2, sx, sy, r);
       if (cur.phase === 'evening') {
         core.addColorStop(0, '#ffffff');
@@ -538,58 +575,33 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
       ctx.restore();
     }
 
-    function drawClouds(dt: number, cur: SkyAtmosphereState) {
+    function drawTexturedCanopyClouds(dt: number, cur: SkyAtmosphereState) {
       if (!ctx) return;
-      const activeCount = Math.max(
-        2,
-        Math.min(cloudPool.length, Math.round(cur.cloudDensity * cloudPool.length)),
-      );
-      const speedMult = cur.windFactor * (prefersReducedMotion ? 0 : 1);
+      if (!prefersReducedMotion) {
+        cloudScroll = (cloudScroll + dt * 11 * cur.windFactor) % 640;
+      }
 
-      for (let i = 0; i < activeCount; i++) {
-        const cloud = cloudPool[i]!;
-        cloud.xFrac += cloud.speed * speedMult * dt;
-        if (cloud.xFrac > 1.25) cloud.xFrac = -0.25;
+      const canopy = getCloudCanopy(cur.phase);
+      const canopyH = Math.max(195, Math.min(280, height * 0.34));
+      const tileW = Math.max(540, width * 0.65);
+      const shiftPx = (cloudScroll / 640) * tileW;
+      const alpha = Math.max(0.24, Math.min(0.96, 0.2 + cur.cloudDensity * 0.85));
 
-        const cx = cloud.xFrac * width;
-        const cy = cloud.yFrac * height;
-        const opacityScale = 0.35 + cur.cloudDensity * 0.52;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      for (let x = -tileW + shiftPx; x < width + tileW; x += tileW) {
+        ctx.drawImage(canopy, x, 0, tileW, canopyH);
+      }
 
-        for (const puff of cloud.puffs) {
-          const px = cx + puff.dx * cloud.scale;
-          const py = cy + puff.dy * cloud.scale;
-          const rx = puff.rx * cloud.scale;
-          const ry = puff.ry * cloud.scale;
-
-          const grad = ctx.createRadialGradient(px, py - ry * 0.15, rx * 0.12, px, py, rx);
-          if (cur.phase === 'night') {
-            grad.addColorStop(0, `rgba(148, 163, 184, ${puff.alpha * opacityScale * 0.55})`);
-            grad.addColorStop(0.6, `rgba(51, 65, 85, ${puff.alpha * opacityScale * 0.45})`);
-            grad.addColorStop(1, 'rgba(30, 41, 59, 0)');
-          } else if (cur.phase === 'evening') {
-            grad.addColorStop(0, `rgba(253, 186, 116, ${puff.alpha * opacityScale * 0.6})`);
-            grad.addColorStop(0.6, `rgba(88, 28, 135, ${puff.alpha * opacityScale * 0.5})`);
-            grad.addColorStop(1, 'rgba(30, 27, 75, 0)');
-          } else if (cur.phase === 'morning') {
-            grad.addColorStop(0, `rgba(255, 251, 235, ${puff.alpha * opacityScale * 0.85})`);
-            grad.addColorStop(0.65, `rgba(254, 215, 170, ${puff.alpha * opacityScale * 0.45})`);
-            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          } else {
-            grad.addColorStop(0, `rgba(255, 255, 255, ${puff.alpha * opacityScale * 0.9})`);
-            grad.addColorStop(0.65, `rgba(224, 242, 254, ${puff.alpha * opacityScale * 0.45})`);
-            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          }
-
-          ctx.save();
-          ctx.translate(px, py);
-          ctx.scale(1, ry / rx);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(0, 0, rx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+      // Second offset subtle cloud deck if cloudDensity is medium/high
+      if (cur.cloudDensity >= 0.4) {
+        ctx.globalAlpha = alpha * 0.55;
+        const shift2 = ((cloudScroll * 1.45) % 640 / 640) * tileW;
+        for (let x = -tileW - shift2; x < width + tileW; x += tileW) {
+          ctx.drawImage(canopy, x, canopyH * 0.18, tileW, canopyH * 0.8);
         }
       }
+      ctx.restore();
     }
 
     function drawRain(dt: number, cur: SkyAtmosphereState) {
@@ -630,11 +642,11 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
               ? '255, 245, 230'
               : '241, 245, 249';
 
-      const fogTopY = height * (0.48 - cur.fogIntensity * 0.14);
+      const fogTopY = height * (0.5 - cur.fogIntensity * 0.12);
       const mistGrad = ctx.createLinearGradient(0, fogTopY, 0, height);
       mistGrad.addColorStop(0, `rgba(${fogRgb}, 0)`);
-      mistGrad.addColorStop(0.55, `rgba(${fogRgb}, ${cur.fogIntensity * 0.28})`);
-      mistGrad.addColorStop(1, `rgba(${fogRgb}, ${cur.fogIntensity * 0.56})`);
+      mistGrad.addColorStop(0.55, `rgba(${fogRgb}, ${cur.fogIntensity * 0.25})`);
+      mistGrad.addColorStop(1, `rgba(${fogRgb}, ${cur.fogIntensity * 0.5})`);
       ctx.fillStyle = mistGrad;
       ctx.fillRect(0, fogTopY, width, height - fogTopY);
 
@@ -646,7 +658,7 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
           const bx = ((seg * blobWidth + drift) % (width + blobWidth)) - blobWidth * 0.5;
           const by = yBase + Math.sin(tSec * 0.4 + seg + layer) * 14;
           const g = ctx.createRadialGradient(bx, by, 20, bx, by, blobWidth * 0.6);
-          g.addColorStop(0, `rgba(${fogRgb}, ${cur.fogIntensity * 0.24})`);
+          g.addColorStop(0, `rgba(${fogRgb}, ${cur.fogIntensity * 0.22})`);
           g.addColorStop(1, `rgba(${fogRgb}, 0)`);
           ctx.fillStyle = g;
           ctx.beginPath();
@@ -667,7 +679,7 @@ export const LiveSkyCanvas: React.FC<LiveSkyCanvasProps> = ({
         drawBackground(cur);
         drawStarsAndMeteors(tSec, dt, cur);
         drawCelestialBody(tSec, cur, cel);
-        drawClouds(dt, cur);
+        drawTexturedCanopyClouds(dt, cur);
         drawRain(dt, cur);
         drawWinterFog(tSec, cur);
       }

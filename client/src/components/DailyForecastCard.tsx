@@ -1,15 +1,8 @@
 import React, { useState } from 'react';
-import {
-  ChevronDown,
-  ChevronUp,
-  Cloud,
-  CloudFog,
-  CloudRain,
-  Sun,
-  Wind,
-} from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { DailyWeatherPoint, WeatherTimeline } from '@shared/types';
 import { formatTemp } from '../utils/skyTheme';
+import { WeatherGlyph, type WeatherGlyphKind } from './WeatherGlyph';
 
 interface DailyForecastCardProps {
   timeline: WeatherTimeline | null;
@@ -18,20 +11,18 @@ interface DailyForecastCardProps {
   onOpenFullTimeline: () => void;
 }
 
-function renderWeatherMiniIcon(icon: DailyWeatherPoint['weatherIcon']) {
-  switch (icon) {
-    case 'rain':
-      return <CloudRain size={17} className="text-sky" />;
-    case 'smog':
-      return <CloudFog size={17} className="text-ochre" />;
-    case 'cloud':
-      return <Cloud size={17} className="text-white opacity-75" />;
-    case 'wind':
-      return <Wind size={17} className="text-pine" />;
-    case 'sun':
-    default:
-      return <Sun size={17} className="text-ochre" />;
-  }
+function mapDailyGlyphKind(
+  day: DailyWeatherPoint,
+): WeatherGlyphKind {
+  if (day.weatherIcon === 'rain') return 'rain';
+  if (day.weatherIcon === 'smog' || (day.avgPm25 ?? 0) >= 55) return 'haze_bars';
+  if (day.weatherIcon === 'cloud') return 'cloudy';
+  if (day.weatherIcon === 'wind') return 'wind';
+  return 'day_clear';
+}
+
+function renderWeatherMiniIcon(day: DailyWeatherPoint) {
+  return <WeatherGlyph kind={mapDailyGlyphKind(day)} size={19} />;
 }
 
 export const DailyForecastCard: React.FC<DailyForecastCardProps> = ({
@@ -97,7 +88,7 @@ export const DailyForecastCard: React.FC<DailyForecastCardProps> = ({
               </div>
 
               <div className="d-flex align-items-center gap-2">
-                {renderWeatherMiniIcon(row.weatherIcon)}
+                {renderWeatherMiniIcon(row)}
                 {row.usAqi !== null && (
                   <span
                     className="rounded-circle"

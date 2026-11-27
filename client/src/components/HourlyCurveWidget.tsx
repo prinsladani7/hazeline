@@ -1,16 +1,9 @@
 import React, { useMemo } from 'react';
-import {
-  Cloud,
-  CloudFog,
-  CloudRain,
-  Moon,
-  RotateCcw,
-  Sun,
-  Wind,
-} from 'lucide-react';
+import { RotateCcw, Wind } from 'lucide-react';
 import type { AirQualitySnapshot, DailyWeatherPoint, HourlyPoint } from '@shared/types';
 import { formatTemp, type TimeOfDayPhase } from '../utils/skyTheme';
 import { useElementWidth } from '../hooks/useTiming';
+import { PmStackLogo, WeatherGlyph, type WeatherGlyphKind } from './WeatherGlyph';
 
 interface HourlyCurveWidgetProps {
   snapshot: AirQualitySnapshot;
@@ -34,43 +27,20 @@ function getConditionText(
   const clouds = point.cloudCoverPct ?? 25;
   if (point.pm25 >= 110) return 'Heavy winter haze';
   if (clouds >= 70) return 'Overcast clouds';
-  if (clouds >= 30) return 'Intermittent clouds';
+  if (clouds >= 30) return 'Partly cloudy';
   return phase === 'night' ? 'Clear starry night' : 'Mostly clear sky';
 }
 
-function renderSlotIcon(
+function resolveSlotGlyphKind(
   slot: HourlyPoint,
   hourNum: number,
-): React.ReactNode {
+): WeatherGlyphKind {
   const isNightHour = hourNum >= 19 || hourNum < 6;
   const clouds = slot.cloudCoverPct ?? 25;
-  if ((slot.rainMm ?? 0) >= 0.4) {
-    return <CloudRain size={17} className="text-sky" />;
-  }
-  if (slot.pm25 >= 120 && clouds >= 40) {
-    return <CloudFog size={17} className="text-ochre" />;
-  }
-  if (clouds >= 65) {
-    return <Cloud size={17} className="text-sky" />;
-  }
-  if (clouds >= 25) {
-    return isNightHour ? (
-      <span className="position-relative d-inline-flex align-items-center">
-        <Cloud size={16} className="text-white opacity-90" />
-        <Moon size={10} className="text-ochre ms-n1" />
-      </span>
-    ) : (
-      <span className="position-relative d-inline-flex align-items-center">
-        <Cloud size={16} />
-        <Sun size={10} className="text-ochre ms-n1" />
-      </span>
-    );
-  }
-  return isNightHour ? (
-    <Moon size={16} className="text-ochre" />
-  ) : (
-    <Sun size={16} className="text-ochre" />
-  );
+  if ((slot.rainMm ?? 0) >= 0.4) return 'rain';
+  if (clouds >= 70) return 'cloudy';
+  if (clouds >= 25) return isNightHour ? 'night_partly' : 'day_partly';
+  return isNightHour ? 'night_clear' : 'day_clear';
 }
 
 export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
@@ -197,17 +167,8 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
           className="wx-pm-pill text-reset"
           title="Jump to Air Quality card"
         >
-          <span
-            className="badge rounded-pill"
-            style={{
-              backgroundColor: snapshot.current.category.color,
-              color: '#ffffff',
-              fontSize: '0.68rem',
-            }}
-          >
-            PM2.5
-          </span>
-          <span className="mono fw-bold">{Math.round(activeSlot.pm25)}</span>
+          <PmStackLogo />
+          <span className="mono fw-semibold">{Math.round(activeSlot.pm25)}</span>
         </button>
 
         <div className="d-flex align-items-center gap-2">
@@ -348,20 +309,20 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
                         cx={pt.x}
                         cy={pt.y}
                         r={14}
-                        fill="#0f172a"
-                        stroke="#fbbf24"
-                        strokeWidth={2.5}
+                        fill="#ffffff"
+                        stroke="#4ade80"
+                        strokeWidth={3}
                       />
                       <text
                         x={pt.x}
                         y={pt.y + 4}
                         textAnchor="middle"
-                        fill="#ffffff"
-                        fontSize="11"
+                        fill="#0f172a"
+                        fontSize="11.5"
                         fontWeight="700"
                         fontFamily="var(--font-mono)"
                       >
-                        {pt.val}°
+                        {pt.val}
                       </text>
                     </>
                   ) : (
@@ -415,7 +376,10 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
                   }`}
                   style={{ color: 'inherit' }}
                 >
-                  {renderSlotIcon(pt.slot, pt.hrNum)}
+                  <WeatherGlyph
+                    kind={resolveSlotGlyphKind(pt.slot, pt.hrNum)}
+                    size={21}
+                  />
                   <span
                     className={`mono ${pt.isNowSlot ? 'text-warning fw-bold' : ''}`}
                     style={{ fontSize: isCompactViewport ? '0.67rem' : '0.76rem' }}
