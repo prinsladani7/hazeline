@@ -8,11 +8,9 @@ import {
   Users,
   CalendarRange,
   Share2,
-  Command,
   Keyboard,
   Award,
   CheckCircle2,
-  Wand2,
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
@@ -754,27 +752,6 @@ export const App: React.FC = () => {
 
               <button
                 type="button"
-                className="btn btn-outline-secondary btn-sm bg-white d-inline-flex align-items-center gap-2"
-                onClick={() => setPaletteOpen(true)}
-                title="Open Command Palette (Ctrl+K)"
-              >
-                <Command size={14} />
-                <span className="d-none d-sm-inline">Quick Jump</span>
-                <kbd className="bg-dark text-white px-1 rounded small d-none d-md-inline">
-                  Ctrl+K
-                </kbd>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-outline-pine btn-sm d-none d-sm-inline-flex align-items-center gap-1"
-                onClick={() => setOnboardingOpen(true)}
-              >
-                <Wand2 size={14} /> Setup Wizard
-              </button>
-
-              <button
-                type="button"
                 className="btn btn-outline-secondary btn-sm bg-white d-none d-md-inline-flex align-items-center"
                 onClick={() => setShortcutsOpen(true)}
                 title="Keyboard Shortcuts (?)"
@@ -871,19 +848,10 @@ export const App: React.FC = () => {
           {/* Main Workspace */}
           <main className="col-12 col-lg-9 col-xl-10">
             <SkyHeroBanner
-              skyMode={skyMode}
               descriptor={skyInfo}
               clockLabel={clockInfo.clockLabel}
               location={location}
               snapshot={snapshot}
-              onChangeMode={(mode) => {
-                setSkyMode(mode);
-                showToast(
-                  mode === 'auto'
-                    ? 'Sky UI synced to live India time (IST)'
-                    : `Previewing ${mode} sky theme`,
-                );
-              }}
             />
 
             {notFoundPath ? (
