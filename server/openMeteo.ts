@@ -55,6 +55,7 @@ interface AirQualityApiResult {
     pm2_5?: Array<number | null>;
     pm10?: Array<number | null>;
     nitrogen_dioxide?: Array<number | null>;
+    sulphur_dioxide?: Array<number | null>;
     ozone?: Array<number | null>;
     carbon_monoxide?: Array<number | null>;
     us_aqi?: Array<number | null>;
@@ -63,11 +64,21 @@ interface AirQualityApiResult {
 }
 
 interface WeatherApiResult {
+  daily?: {
+    sunrise?: string[];
+    sunset?: string[];
+  };
   hourly?: {
     time: string[];
     temperature_2m?: Array<number | null>;
+    apparent_temperature?: Array<number | null>;
     relative_humidity_2m?: Array<number | null>;
     wind_speed_10m?: Array<number | null>;
+    wind_direction_10m?: Array<number | null>;
+    uv_index?: Array<number | null>;
+    visibility?: Array<number | null>;
+    surface_pressure?: Array<number | null>;
+    cloud_cover?: Array<number | null>;
     boundary_layer_height?: Array<number | null>;
   };
 }
@@ -296,8 +307,15 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
       usAqi: category.aqi,
       europeanAqi: Math.min(100, Math.round(pm25 * 0.8)),
       temperatureC: isAfternoonMix ? 14 : 6,
+      apparentTempC: isAfternoonMix ? 14 : 5,
       humidityPct: isAfternoonMix ? 48 : 78,
       windSpeedKmh,
+      windDirectionDeg: 25,
+      uvIndex: isAfternoonMix ? 4 : 0,
+      visibilityKm: isAfternoonMix ? 11.5 : 4.2,
+      pressureHpa: 1016,
+      cloudCoverPct: 35,
+      so2: 9,
       boundaryLayerM,
       inversionRisk: classifyInversionRisk(boundaryLayerM, windSpeedKmh),
     };
@@ -311,6 +329,8 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
     location,
     source: 'fallback',
     fetchedAt: new Date().toISOString(),
+    sunriseIso: `${baseDate.toISOString().slice(0, 10)}T07:03`,
+    sunsetIso: `${baseDate.toISOString().slice(0, 10)}T17:52`,
     current: {
       ...currentPoint,
       category: classifyPm25(currentPoint.pm25),
@@ -361,7 +381,7 @@ export async function fetchAirQualitySnapshot(
   aqUrl.searchParams.set('longitude', String(location.longitude));
   aqUrl.searchParams.set(
     'hourly',
-    'pm2_5,pm10,nitrogen_dioxide,ozone,carbon_monoxide,us_aqi,european_aqi',
+    'pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide,us_aqi,european_aqi',
   );
   aqUrl.searchParams.set('timezone', 'auto');
   aqUrl.searchParams.set('forecast_days', '2');
@@ -371,8 +391,9 @@ export async function fetchAirQualitySnapshot(
   weatherUrl.searchParams.set('longitude', String(location.longitude));
   weatherUrl.searchParams.set(
     'hourly',
-    'temperature_2m,relative_humidity_2m,wind_speed_10m,boundary_layer_height',
+    'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,uv_index,visibility,surface_pressure,cloud_cover,boundary_layer_height',
   );
+  weatherUrl.searchParams.set('daily', 'sunrise,sunset');
   weatherUrl.searchParams.set('timezone', 'auto');
   weatherUrl.searchParams.set('forecast_days', '2');
 
@@ -402,16 +423,31 @@ export async function fetchAirQualitySnapshot(
       string,
       {
         temp: number;
+        apparent: number;
         humidity: number;
         wind: number;
+        windDir: number;
+        uv: number;
+        visKm: number;
+        pressure: number;
+        clouds: number;
         pbl: number;
       }
     >();
     weatherHourly.time.forEach((time, idx) => {
+      const tempVal = weatherHourly.temperature_2m?.[idx] ?? 18;
       weatherByTime.set(time, {
-        temp: weatherHourly.temperature_2m?.[idx] ?? 8,
+        temp: tempVal,
+        apparent: weatherHourly.apparent_temperature?.[idx] ?? tempVal,
         humidity: weatherHourly.relative_humidity_2m?.[idx] ?? 65,
         wind: weatherHourly.wind_speed_10m?.[idx] ?? 8,
+        windDir: weatherHourly.wind_direction_10m?.[idx] ?? 25,
+        uv: weatherHourly.uv_index?.[idx] ?? 1,
+        visKm:
+          Math.round(((weatherHourly.visibility?.[idx] ?? 10000) / 1000) * 10) /
+          10,
+        pressure: Math.round(weatherHourly.surface_pressure?.[idx] ?? 1015),
+        clouds: Math.round(weatherHourly.cloud_cover?.[idx] ?? 25),
         pbl: weatherHourly.boundary_layer_height?.[idx] ?? 350,
       });
     });
@@ -426,9 +462,15 @@ export async function fetchAirQualitySnapshot(
     for (let i = startIdx; i < sliceEnd; i++) {
       const time = aqHourly.time[i]!;
       const wx = weatherByTime.get(time) ?? {
-        temp: 8,
+        temp: 18,
+        apparent: 18,
         humidity: 65,
         wind: 8,
+        windDir: 25,
+        uv: 1,
+        visKm: 10,
+        pressure: 1015,
+        clouds: 25,
         pbl: 350,
       };
       const pm25 = aqHourly.pm2_5?.[i] ?? 18;
@@ -440,13 +482,20 @@ export async function fetchAirQualitySnapshot(
         pm25: Math.round(pm25 * 10) / 10,
         pm10: Math.round(pm10 * 10) / 10,
         no2: Math.round((aqHourly.nitrogen_dioxide?.[i] ?? 22) * 10) / 10,
+        so2: Math.round((aqHourly.sulphur_dioxide?.[i] ?? 8) * 10) / 10,
         o3: Math.round((aqHourly.ozone?.[i] ?? 35) * 10) / 10,
         co: Math.round(aqHourly.carbon_monoxide?.[i] ?? 420),
         usAqi: Math.round(aqHourly.us_aqi?.[i] ?? category.aqi),
         europeanAqi: Math.round(aqHourly.european_aqi?.[i] ?? 35),
         temperatureC: Math.round(wx.temp * 10) / 10,
+        apparentTempC: Math.round(wx.apparent * 10) / 10,
         humidityPct: Math.round(wx.humidity),
         windSpeedKmh: Math.round(wx.wind * 10) / 10,
+        windDirectionDeg: Math.round(wx.windDir),
+        uvIndex: Math.round(wx.uv * 10) / 10,
+        visibilityKm: wx.visKm,
+        pressureHpa: wx.pressure,
+        cloudCoverPct: wx.clouds,
         boundaryLayerM: Math.round(wx.pbl),
         inversionRisk: classifyInversionRisk(wx.pbl, wx.wind),
       });
@@ -467,6 +516,8 @@ export async function fetchAirQualitySnapshot(
       },
       source: 'open-meteo',
       fetchedAt: new Date().toISOString(),
+      sunriseIso: weatherJson.daily?.sunrise?.[0],
+      sunsetIso: weatherJson.daily?.sunset?.[0],
       current: {
         ...currentPoint,
         category: classifyPm25(currentPoint.pm25),

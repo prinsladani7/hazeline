@@ -86,15 +86,15 @@
 :root[data-sky='evening'] {
   color-scheme: dark;
   --bg-paper: #19132e;
-  --bg-surface: rgba(24, 17, 46, 0.48);
-  --bg-surface-solid: rgba(30, 23, 56, 0.86);
-  --bg-surface-muted: rgba(56, 40, 92, 0.42);
+  --bg-surface: rgba(255, 255, 255, 0.085);
+  --bg-surface-solid: rgba(26, 20, 48, 0.94);
+  --bg-surface-muted: rgba(255, 255, 255, 0.06);
   --bg-ink: #f8fafc;
   --text-primary: #f8fafc;
-  --text-secondary: #e2ddf5;
-  --text-muted: #bfb8dc;
-  --border-hairline: rgba(255, 255, 255, 0.18);
-  --border-strong: rgba(251, 146, 60, 0.42);
+  --text-secondary: rgba(248, 250, 252, 0.78);
+  --text-muted: rgba(248, 250, 252, 0.54);
+  --border-hairline: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.22);
 
   --accent-pine: #4ade80;
   --accent-pine-soft: rgba(22, 163, 74, 0.24);
@@ -112,9 +112,9 @@
   --accent-teal-soft: rgba(20, 184, 166, 0.24);
 
   --sky-page-bg: transparent;
-  --sky-masthead-bg: rgba(22, 16, 44, 0.52);
+  --sky-masthead-bg: rgba(22, 16, 44, 0.36);
   --sky-nav-active: linear-gradient(135deg, #ea580c 0%, #7c3aed 100%);
-  --sky-card-shadow: 0 10px 32px rgba(7, 5, 20, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --sky-card-shadow: 0 8px 32px rgba(7, 5, 20, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 
   --bs-body-color: var(--text-primary);
   --bs-secondary-color: var(--text-secondary);
@@ -125,16 +125,16 @@
 
 :root[data-sky='night'] {
   color-scheme: dark;
-  --bg-paper: #060b19;
-  --bg-surface: rgba(10, 17, 34, 0.48);
-  --bg-surface-solid: rgba(15, 23, 42, 0.88);
-  --bg-surface-muted: rgba(30, 41, 59, 0.42);
-  --bg-ink: #f1f5f9;
-  --text-primary: #f8fafc;
-  --text-secondary: #dbe4f0;
-  --text-muted: #9eb0c7;
-  --border-hairline: rgba(255, 255, 255, 0.16);
-  --border-strong: rgba(148, 163, 184, 0.36);
+  --bg-paper: #0a1026;
+  --bg-surface: rgba(255, 255, 255, 0.075);
+  --bg-surface-solid: rgba(16, 24, 48, 0.94);
+  --bg-surface-muted: rgba(255, 255, 255, 0.055);
+  --bg-ink: #f8fafc;
+  --text-primary: #ffffff;
+  --text-secondary: rgba(241, 245, 249, 0.78);
+  --text-muted: rgba(226, 232, 240, 0.54);
+  --border-hairline: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
 
   --accent-pine: #4ade80;
   --accent-pine-soft: rgba(22, 163, 74, 0.24);
@@ -669,6 +669,145 @@ h3,
   body,
   .sky-app-shell { background: #ffffff !important; color: #000000 !important; }
   .sky-atmosphere-layer,
+  .live-sky-canvas,
   .no-print { display: none !important; }
   .card { box-shadow: none !important; border: 1px solid #bbb !important; break-inside: avoid; }
+}
+
+/* ---------------- Weather-App Glass Widgets (Screenshot System) ---------------- */
+
+.wx-glass-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 22px;
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: var(--sky-card-shadow);
+  transition: transform 0.2s ease, background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.wx-glass-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+.wx-hero-temp {
+  font-family: var(--font-sans);
+  font-weight: 300;
+  font-size: clamp(4.2rem, 8.5vw, 6.2rem);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+}
+
+.wx-pm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(12px);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:root[data-sky='morning'] .wx-pm-pill,
+:root[data-sky='afternoon'] .wx-pm-pill {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+.wx-pill-btn {
+  border-radius: 999px;
+  padding: 0.55rem 1.75rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-primary);
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.wx-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-sky='morning'] .wx-pill-btn,
+:root[data-sky='afternoon'] .wx-pill-btn {
+  background: rgba(15, 23, 42, 0.07);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+.wx-gradient-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8 0%, #4ade80 35%, #facc15 68%, #fb923c 85%, #ef4444 100%);
+  position: relative;
+}
+
+.wx-gradient-bar-uv {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 35%, #f97316 60%, #ef4444 82%, #a855f7 100%);
+  position: relative;
+}
+
+.wx-gradient-thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(15, 23, 42, 0.25);
+}
+
+.wx-city-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 1.15rem 1.35rem;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background:
+    radial-gradient(ellipse at 25% 15%, rgba(148, 163, 184, 0.24) 0%, transparent 55%),
+    radial-gradient(ellipse at 72% 20%, rgba(148, 163, 184, 0.2) 0%, transparent 50%),
+    linear-gradient(155deg, #1b2240 0%, #263156 55%, #171d36 100%);
+  color: #ffffff;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wx-city-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.wx-oled-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1040;
+  background: rgba(5, 7, 14, 0.94);
+  backdrop-filter: blur(22px);
+  overflow-y: auto;
+  animation: wxFadeIn 0.2s ease-out;
+}
+
+@keyframes wxFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.wx-pager-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(16px);
 }

@@ -116,6 +116,36 @@ export function getSkyThemeDescriptor(
   }
 }
 
+export function formatTemp(
+  tempC: number,
+  unit: 'C' | 'F' = 'C',
+): number {
+  if (unit === 'F') {
+    return Math.round((tempC * 9) / 5 + 32);
+  }
+  return Math.round(tempC);
+}
+
+export function degToCardinal(deg = 25): string {
+  const dirs = [
+    'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+    'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+  ];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  return dirs[idx] ?? 'NNE';
+}
+
+export function beaufortForce(windKmh: number): number {
+  if (windKmh < 1) return 0;
+  if (windKmh <= 5) return 1;
+  if (windKmh <= 11) return 2;
+  if (windKmh <= 19) return 3;
+  if (windKmh <= 28) return 4;
+  if (windKmh <= 38) return 5;
+  if (windKmh <= 49) return 6;
+  return 7;
+}
+
 /**
  * Computes live cloud density, winter fog intensity, rain, and wind speed
  * for the animated background canvas from weather & air-quality telemetry.
@@ -126,6 +156,7 @@ export function computeSkyAtmosphere(params: {
   humidityPct?: number;
   windSpeedKmh?: number;
   temperatureC?: number;
+  cloudCoverPct?: number;
   rainMm?: number;
   weatherIcon?: 'sun' | 'cloud' | 'rain' | 'smog' | 'wind';
   inversionRisk?: 'trapped' | 'moderate' | 'dispersing';
@@ -137,6 +168,7 @@ export function computeSkyAtmosphere(params: {
     humidityPct = 58,
     windSpeedKmh = 8,
     temperatureC = 18,
+    cloudCoverPct,
     rainMm = 0,
     weatherIcon,
     inversionRisk = 'moderate',
@@ -148,13 +180,14 @@ export function computeSkyAtmosphere(params: {
     timeZone: 'Asia/Kolkata',
   }).format(now);
   const monthNum = Number.parseInt(monthStr, 10);
-  // Indian winter season spans November through February (11, 12, 1, 2)
   const isWinter = monthNum >= 11 || monthNum <= 2 || temperatureC <= 19;
   const isRaining = weatherIcon === 'rain' || rainMm >= 1.2;
 
-  // Clean sky -> low cloud density (0.14..0.28); cloudy/rainy -> high cloud density (0.68..0.95)
+  // Clean sky -> low cloud density (0.12..0.28); cloudy/rainy -> high cloud density (0.68..0.95)
   let cloudDensity = 0.24;
-  if (isRaining) {
+  if (typeof cloudCoverPct === 'number' && Number.isFinite(cloudCoverPct)) {
+    cloudDensity = 0.1 + (Math.min(100, Math.max(0, cloudCoverPct)) / 100) * 0.85;
+  } else if (isRaining) {
     cloudDensity = 0.9;
   } else if (weatherIcon === 'cloud') {
     cloudDensity = 0.74;

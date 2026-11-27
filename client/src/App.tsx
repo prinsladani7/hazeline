@@ -11,6 +11,10 @@ import {
   Keyboard,
   Award,
   CheckCircle2,
+  ListPlus,
+  MoreVertical,
+  ArrowLeft,
+  ShieldCheck,
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
@@ -54,6 +58,12 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { ReferralPartnerPanel } from './components/ReferralPartnerPanel';
 import { SkyHeroBanner } from './components/SkyHeroBanner';
 import { LiveSkyCanvas } from './components/LiveSkyCanvas';
+import { HourlyCurveWidget } from './components/HourlyCurveWidget';
+import { DailyForecastCard } from './components/DailyForecastCard';
+import { WeatherMetricsGrid } from './components/WeatherMetricsGrid';
+import { AirAndSunCards } from './components/AirAndSunCards';
+import { CityManagementView } from './components/CityManagementView';
+import { SettingsView } from './components/SettingsView';
 import { useThrottledCallback } from './hooks/useTiming';
 import {
   computeSkyAtmosphere,
@@ -100,12 +110,24 @@ const INITIAL_INDIAN_LOCATION: LocationTarget = {
   timezone: 'Asia/Kolkata',
 };
 
+interface SavedCitySummary {
+  location: LocationTarget;
+  tempC?: number;
+  minC?: number;
+  maxC?: number;
+  condition?: string;
+}
+
 interface SavedState {
   profile?: HouseholdProfile;
   adoptedActionIds?: string[];
   location?: LocationTarget;
+  savedCities?: SavedCitySummary[];
   onboardingDone?: boolean;
   skyMode?: SkyMode;
+  tempUnit?: 'C' | 'F';
+  hourlyInterval?: '1h' | '3h';
+  multiDayMode?: 'list' | 'chart';
 }
 
 function loadSavedState(): SavedState {
@@ -213,14 +235,43 @@ export const App: React.FC = () => {
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(
-    !initialSaved.onboardingDone,
-  );
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
     null | 'reset_profile' | 'clear_actions'
   >(null);
   const [skyMode, setSkyMode] = useState<SkyMode>(
     initialSaved.skyMode ?? 'auto',
+  );
+  const [viewMode, setViewMode] = useState<'weather' | 'advisor'>(
+    initialTab && initialTab !== 'briefing' ? 'advisor' : 'weather',
+  );
+  const [cityManagerOpen, setCityManagerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tempUnit, setTempUnit] = useState<'C' | 'F'>(
+    initialSaved.tempUnit ?? 'C',
+  );
+  const [hourlyInterval, setHourlyInterval] = useState<'1h' | '3h'>(
+    initialSaved.hourlyInterval ?? '1h',
+  );
+  const [multiDayMode, setMultiDayMode] = useState<'list' | 'chart'>(
+    initialSaved.multiDayMode ?? 'list',
+  );
+  const [savedCities, setSavedCities] = useState<SavedCitySummary[]>(
+    initialSaved.savedCities && initialSaved.savedCities.length > 0
+      ? initialSaved.savedCities
+      : [
+          { location: INITIAL_INDIAN_LOCATION },
+          {
+            location: {
+              name: 'Ahmedabad',
+              country: 'India',
+              admin1: 'Gujarat',
+              latitude: 23.0225,
+              longitude: 72.5714,
+              timezone: 'Asia/Kolkata',
+            },
+          },
+        ],
   );
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -282,6 +333,7 @@ export const App: React.FC = () => {
         humidityPct: snapshot?.current.humidityPct,
         windSpeedKmh: snapshot?.current.windSpeedKmh,
         temperatureC: snapshot?.current.temperatureC,
+        cloudCoverPct: snapshot?.current.cloudCoverPct,
         rainMm: todayForecast?.rainMm,
         weatherIcon: todayForecast?.weatherIcon,
         inversionRisk: snapshot?.current.inversionRisk,
@@ -293,6 +345,7 @@ export const App: React.FC = () => {
       snapshot?.current.humidityPct,
       snapshot?.current.windSpeedKmh,
       snapshot?.current.temperatureC,
+      snapshot?.current.cloudCoverPct,
       snapshot?.current.inversionRisk,
       todayForecast?.rainMm,
       todayForecast?.weatherIcon,
@@ -300,13 +353,56 @@ export const App: React.FC = () => {
     ],
   );
 
+  // Sync live weather stats into savedCities cache for City Management cards
+  useEffect(() => {
+    if (!snapshot) return;
+    const minC =
+      todayForecast?.tempMinC ??
+      Math.min(...snapshot.hourly.map((h) => h.temperatureC));
+    const maxC =
+      todayForecast?.tempMaxC ??
+      Math.max(...snapshot.hourly.map((h) => h.temperatureC));
+    const clouds = snapshot.current.cloudCoverPct ?? 25;
+    const cond =
+      snapshot.current.pm25 >= 110
+        ? 'Winter haze'
+        : clouds >= 65
+          ? 'Overcast clouds'
+          : clouds >= 30
+            ? 'Intermittent clouds'
+            : skyInfo.phase === 'night'
+              ? 'Clear sky'
+              : 'Mostly sunny';
+
+    setSavedCities((prev) => {
+      const idx = prev.findIndex(
+        (c) =>
+          c.location.name === snapshot.location.name &&
+          c.location.admin1 === snapshot.location.admin1,
+      );
+      const updatedEntry: SavedCitySummary = {
+        location: snapshot.location,
+        tempC: snapshot.current.temperatureC,
+        minC,
+        maxC,
+        condition: cond,
+      };
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = updatedEntry;
+        return next;
+      }
+      return [updatedEntry, ...prev].slice(0, 10);
+    });
+  }, [snapshot, todayForecast, skyInfo.phase]);
+
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.sky = skyInfo.phase;
     }
   }, [skyInfo.phase]);
 
-  // Autosave profile, adopted actions, sky theme & city to localStorage
+  // Autosave profile, adopted actions, sky theme, units & city to localStorage
   useEffect(() => {
     try {
       const existing = loadSavedState();
@@ -317,7 +413,11 @@ export const App: React.FC = () => {
           profile,
           adoptedActionIds,
           location,
+          savedCities,
           skyMode,
+          tempUnit,
+          hourlyInterval,
+          multiDayMode,
         }),
       );
       const timeStr = new Date().toLocaleTimeString('en-IN', {
@@ -329,7 +429,16 @@ export const App: React.FC = () => {
     } catch {
       // Storage unavailable in private mode
     }
-  }, [profile, adoptedActionIds, location, skyMode]);
+  }, [
+    profile,
+    adoptedActionIds,
+    location,
+    savedCities,
+    skyMode,
+    tempUnit,
+    hourlyInterval,
+    multiDayMode,
+  ]);
 
   const fallbackToIpLocation = useCallback(async (reasonLabel: string) => {
     try {
@@ -747,43 +856,84 @@ export const App: React.FC = () => {
     <div className="sky-app-shell">
       <LiveSkyCanvas atmosphere={atmosphere} />
       <div className="sky-app-content">
-      {/* Top Masthead */}
+      {/* Top Translucent Weather Header Bar (Screenshot-inspired) */}
       <header className="masthead sticky-top no-print">
         <div className="container-fluid px-3 px-xl-4 py-2">
-          <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+          <div className="d-flex align-items-center justify-content-between gap-2">
             <div className="d-flex align-items-center gap-2">
-              <span className="brand-logo-box" aria-hidden="true">
-                <Wind size={20} />
-              </span>
+              {viewMode === 'advisor' ? (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('weather')}
+                  className="btn btn-sm wx-pill-btn py-1 px-3 d-inline-flex align-items-center gap-1"
+                >
+                  <ArrowLeft size={15} /> Weather
+                </button>
+              ) : (
+                <span className="brand-logo-box" aria-hidden="true">
+                  <Wind size={19} />
+                </span>
+              )}
               <div>
-                <div className="brand-title">HazeLine India</div>
-                <div className="brand-kicker d-none d-sm-block">
-                  🇮🇳 Family Smog, Weather &amp; Clean-Air Guide
+                <div
+                  className="fw-semibold d-flex align-items-center gap-2"
+                  style={{ fontSize: '1.35rem', letterSpacing: '-0.02em' }}
+                >
+                  <span>{location.name}</span>
+                </div>
+                <div className="small opacity-75" style={{ fontSize: '0.72rem' }}>
+                  {skyInfo.emoji} {skyInfo.label} · {location.admin1 ?? 'India'}
                 </div>
               </div>
             </div>
 
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              <span
-                className="badge rounded-pill bg-sky-soft text-sky d-none d-lg-inline-flex align-items-center gap-1 py-2 px-3"
-                title="Active time-of-day sky UI"
+            <div className="d-flex align-items-center gap-1 gap-sm-2">
+              <button
+                type="button"
+                onClick={() => setViewMode((m) => (m === 'weather' ? 'advisor' : 'weather'))}
+                className="btn btn-sm wx-pill-btn py-1 px-3 d-inline-flex align-items-center gap-1"
+                title="Switch between Weather Overview and Clean-Air Advisor"
               >
-                {skyInfo.emoji} {skyInfo.label}
-              </span>
+                <ShieldCheck size={14} />
+                <span className="d-none d-sm-inline">
+                  {viewMode === 'weather' ? 'Air Lab & AI' : 'Weather Overview'}
+                </span>
+              </button>
+
               {lastAutosavedLabel && (
-                <span className="badge rounded-pill bg-pine-soft text-pine d-none d-md-inline-flex align-items-center gap-1 py-2 px-3">
+                <span className="badge rounded-pill bg-pine-soft text-pine d-none d-xl-inline-flex align-items-center gap-1 py-2 px-3">
                   <CheckCircle2 size={12} /> {lastAutosavedLabel}
                 </span>
               )}
 
               <button
                 type="button"
-                className="btn btn-outline-secondary btn-sm bg-white d-none d-md-inline-flex align-items-center"
+                className="btn btn-link p-2 text-reset"
+                onClick={() => setCityManagerOpen(true)}
+                title="City management"
+                aria-label="City management"
+              >
+                <ListPlus size={21} />
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-link p-2 text-reset"
+                onClick={() => setSettingsOpen(true)}
+                title="Settings"
+                aria-label="Settings"
+              >
+                <MoreVertical size={20} />
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-link p-2 text-reset d-none d-md-inline-flex"
                 onClick={() => setShortcutsOpen(true)}
                 title="Keyboard Shortcuts (?)"
                 aria-label="Keyboard shortcuts"
               >
-                <Keyboard size={14} />
+                <Keyboard size={16} />
               </button>
             </div>
           </div>
@@ -804,6 +954,137 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {notFoundPath ? (
+        <div className="container py-4" style={{ maxWidth: 820 }}>
+          <NotFoundPage
+            pathname={notFoundPath}
+            onNavigateHome={() => {
+              setViewMode('weather');
+              navigateTab('briefing');
+            }}
+            onNavigateTab={(t) => {
+              setViewMode('advisor');
+              navigateTab(t);
+            }}
+          />
+        </div>
+      ) : viewMode === 'weather' ? (
+        <main className="container px-3 pb-5" style={{ maxWidth: 740 }}>
+          {errorMsg && (
+            <div
+              className="alert alert-danger mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2 fw-semibold"
+              role="alert"
+            >
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger bg-white"
+                onClick={() => void loadCityData(location)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!snapshot || !effectiveAudit ? (
+            <div className="mt-3">
+              <SkeletonDashboard cityName={location.name} />
+            </div>
+          ) : (
+            <div className="d-grid gap-3 pt-2">
+              <HourlyCurveWidget
+                snapshot={snapshot}
+                todayForecast={todayForecast}
+                phase={skyInfo.phase}
+                tempUnit={tempUnit}
+                hourlyInterval={hourlyInterval}
+                onClickPmBadge={() => {
+                  document
+                    .getElementById('wx-air-quality-card')
+                    ?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              />
+
+              <DailyForecastCard
+                timeline={timeline}
+                tempUnit={tempUnit}
+                multiDayMode={multiDayMode}
+                onOpenFullTimeline={() => {
+                  setViewMode('advisor');
+                  navigateTab('outlook');
+                }}
+              />
+
+              <WeatherMetricsGrid snapshot={snapshot} tempUnit={tempUnit} />
+
+              <AirAndSunCards
+                snapshot={snapshot}
+                audit={effectiveAudit}
+                onOpenAdvisorTab={(tab) => {
+                  setViewMode('advisor');
+                  navigateTab(tab);
+                }}
+              />
+
+              <SkyHeroBanner
+                descriptor={skyInfo}
+                atmosphere={atmosphere}
+                clockLabel={clockInfo.clockLabel}
+                location={location}
+                snapshot={snapshot}
+              />
+
+              {/* Bottom Pager Dots & Source Caption matching Screenshots 3-7 */}
+              <div className="text-center py-3 no-print">
+                <div className="small opacity-50 mb-2">
+                  Open-Meteo Copernicus &amp; HazeLine Clean-Air Engine
+                </div>
+                <div className="wx-pager-dots">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('weather')}
+                    className="btn btn-link p-0 text-reset d-inline-flex align-items-center"
+                    title="Weather Overview"
+                    aria-label="Weather Overview page"
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        backgroundColor: 'currentColor',
+                        opacity: 0.95,
+                        display: 'inline-block',
+                      }}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('advisor');
+                      navigateTab('briefing');
+                    }}
+                    className="btn btn-link p-0 text-reset d-inline-flex align-items-center"
+                    title="Clean-Air Advisor & AI Workspace"
+                    aria-label="Clean-Air Advisor page"
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        backgroundColor: 'currentColor',
+                        opacity: 0.35,
+                        display: 'inline-block',
+                      }}
+                    />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      ) : (
       <div className="container-fluid px-3 px-xl-4 pb-5">
         <div className="row g-3 g-lg-4 mt-1 align-items-start">
           {/* Persistent SaaS Left Sidebar Navigation + Protection Tier */}
@@ -873,14 +1154,6 @@ export const App: React.FC = () => {
 
           {/* Main Workspace */}
           <main className="col-12 col-lg-9 col-xl-10">
-            <SkyHeroBanner
-              descriptor={skyInfo}
-              atmosphere={atmosphere}
-              clockLabel={clockInfo.clockLabel}
-              location={location}
-              snapshot={snapshot}
-            />
-
             {notFoundPath ? (
               <NotFoundPage
                 pathname={notFoundPath}
@@ -889,6 +1162,13 @@ export const App: React.FC = () => {
               />
             ) : (
               <>
+                <SkyHeroBanner
+                  descriptor={skyInfo}
+                  atmosphere={atmosphere}
+                  clockLabel={clockInfo.clockLabel}
+                  location={location}
+                  snapshot={snapshot}
+                />
                 <LocationBar
                   currentLocation={location}
                   presets={presets}
@@ -1149,8 +1429,10 @@ export const App: React.FC = () => {
           </main>
         </div>
       </div>
+      )}
 
-      {/* Mobile-Optimized Fixed Bottom SaaS Navigation Bar */}
+      {/* Mobile-Optimized Fixed Bottom SaaS Navigation Bar (Advisor view only) */}
+      {viewMode === 'advisor' && (
       <nav
         className="mobile-bottom-nav d-lg-none no-print"
         aria-label="Mobile quick navigation"
@@ -1170,6 +1452,66 @@ export const App: React.FC = () => {
           );
         })}
       </nav>
+      )}
+
+      {/* City Management & Settings Overlay Views (Screenshots 1 & 2) */}
+      <CityManagementView
+        open={cityManagerOpen}
+        currentLocation={location}
+        savedCities={savedCities}
+        presets={presets}
+        currentSnapshot={snapshot}
+        tempUnit={tempUnit}
+        detectingLocation={detectingLocation}
+        onClose={() => setCityManagerOpen(false)}
+        onSelectCity={(loc) => {
+          setGeoStatusNote(null);
+          setLocation(loc);
+          showToast(`Switched city to ${loc.name}`);
+        }}
+        onAddCity={(loc) => {
+          setSavedCities((prev) => {
+            if (prev.some((c) => c.location.name === loc.name && c.location.admin1 === loc.admin1)) {
+              return prev;
+            }
+            return [...prev, { location: loc }];
+          });
+        }}
+        onRemoveCity={(loc) => {
+          setSavedCities((prev) =>
+            prev.filter((c) => !(c.location.name === loc.name && c.location.admin1 === loc.admin1)),
+          );
+        }}
+        onDetectGps={() => {
+          setCityManagerOpen(false);
+          throttledGps();
+        }}
+      />
+
+      <SettingsView
+        open={settingsOpen}
+        tempUnit={tempUnit}
+        hourlyInterval={hourlyInterval}
+        multiDayMode={multiDayMode}
+        onClose={() => setSettingsOpen(false)}
+        onChangeTempUnit={(u) => {
+          setTempUnit(u);
+          showToast(`Temperature unit set to °${u}`);
+        }}
+        onChangeHourlyInterval={(i) => {
+          setHourlyInterval(i);
+          showToast(`Hourly forecast interval: ${i === '1h' ? '1-hour' : '3-hour'}`);
+        }}
+        onChangeMultiDayMode={(m) => {
+          setMultiDayMode(m);
+          showToast(`Multi-day view set to ${m}`);
+        }}
+        onDetectGps={() => throttledGps()}
+        onOpenAdvisorWorkspace={() => {
+          setViewMode('advisor');
+          navigateTab('briefing');
+        }}
+      />
 
       {/* Modals: Command Palette, Keyboard Shortcuts, Onboarding Wizard, Destructive Confirm */}
       <CommandPalette

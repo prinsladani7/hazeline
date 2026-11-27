@@ -30,13 +30,20 @@ export interface HourlyPoint {
   pm25: number;
   pm10: number;
   no2: number;
+  so2?: number;
   o3: number;
   co: number;
   usAqi: number;
   europeanAqi: number;
   temperatureC: number;
+  apparentTempC?: number;
   humidityPct: number;
   windSpeedKmh: number;
+  windDirectionDeg?: number;
+  uvIndex?: number;
+  visibilityKm?: number;
+  pressureHpa?: number;
+  cloudCoverPct?: number;
   boundaryLayerM: number;
   inversionRisk: InversionRisk;
 }
@@ -56,6 +63,8 @@ export interface AirQualitySnapshot {
   location: LocationTarget;
   source: 'open-meteo' | 'fallback';
   fetchedAt: string;
+  sunriseIso?: string;
+  sunsetIso?: string;
   current: HourlyPoint & { category: AqiCategory };
   sourceFingerprint?: SourceFingerprint;
   dailyPeakPm25: number;
