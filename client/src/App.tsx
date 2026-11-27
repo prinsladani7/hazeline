@@ -53,8 +53,10 @@ import { CommandPalette, ShortcutsModal, type CommandItem } from './components/C
 import { OnboardingModal } from './components/OnboardingModal';
 import { ReferralPartnerPanel } from './components/ReferralPartnerPanel';
 import { SkyHeroBanner } from './components/SkyHeroBanner';
+import { LiveSkyCanvas } from './components/LiveSkyCanvas';
 import { useThrottledCallback } from './hooks/useTiming';
 import {
+  computeSkyAtmosphere,
   getIstClockInfo,
   getSkyThemeDescriptor,
   type SkyMode,
@@ -271,6 +273,32 @@ export const App: React.FC = () => {
     [skyMode, nowTick],
   );
   const clockInfo = useMemo(() => getIstClockInfo(nowTick), [nowTick]);
+  const todayForecast = timeline?.next7Days?.[0];
+  const atmosphere = useMemo(
+    () =>
+      computeSkyAtmosphere({
+        phase: skyInfo.phase,
+        pm25: snapshot?.current.pm25,
+        humidityPct: snapshot?.current.humidityPct,
+        windSpeedKmh: snapshot?.current.windSpeedKmh,
+        temperatureC: snapshot?.current.temperatureC,
+        rainMm: todayForecast?.rainMm,
+        weatherIcon: todayForecast?.weatherIcon,
+        inversionRisk: snapshot?.current.inversionRisk,
+        now: nowTick,
+      }),
+    [
+      skyInfo.phase,
+      snapshot?.current.pm25,
+      snapshot?.current.humidityPct,
+      snapshot?.current.windSpeedKmh,
+      snapshot?.current.temperatureC,
+      snapshot?.current.inversionRisk,
+      todayForecast?.rainMm,
+      todayForecast?.weatherIcon,
+      nowTick,
+    ],
+  );
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -717,9 +745,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="sky-app-shell">
-      <div className="sky-atmosphere-layer" aria-hidden="true">
-        <div className="sky-stars-layer" />
-      </div>
+      <LiveSkyCanvas atmosphere={atmosphere} />
       <div className="sky-app-content">
       {/* Top Masthead */}
       <header className="masthead sticky-top no-print">
@@ -849,6 +875,7 @@ export const App: React.FC = () => {
           <main className="col-12 col-lg-9 col-xl-10">
             <SkyHeroBanner
               descriptor={skyInfo}
+              atmosphere={atmosphere}
               clockLabel={clockInfo.clockLabel}
               location={location}
               snapshot={snapshot}

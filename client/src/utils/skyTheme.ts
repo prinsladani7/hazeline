@@ -1,6 +1,15 @@
 export type TimeOfDayPhase = 'morning' | 'afternoon' | 'evening' | 'night';
 export type SkyMode = 'auto' | TimeOfDayPhase;
 
+export interface SkyAtmosphereState {
+  phase: TimeOfDayPhase;
+  cloudDensity: number; // 0.12 (clean sky) to 0.95 (heavy overcast/rain)
+  fogIntensity: number; // 0 (no fog) to 0.88 (dense winter smog/fog)
+  isWinter: boolean;
+  isRaining: boolean;
+  windFactor: number;
+}
+
 export interface SkyThemeDescriptor {
   phase: TimeOfDayPhase;
   label: string;
@@ -105,5 +114,88 @@ export function getSkyThemeDescriptor(
         isDarkSurface: true,
       };
   }
+}
+
+/**
+ * Computes live cloud density, winter fog intensity, rain, and wind speed
+ * for the animated background canvas from weather & air-quality telemetry.
+ */
+export function computeSkyAtmosphere(params: {
+  phase: TimeOfDayPhase;
+  pm25?: number;
+  humidityPct?: number;
+  windSpeedKmh?: number;
+  temperatureC?: number;
+  rainMm?: number;
+  weatherIcon?: 'sun' | 'cloud' | 'rain' | 'smog' | 'wind';
+  inversionRisk?: 'trapped' | 'moderate' | 'dispersing';
+  now?: Date;
+}): SkyAtmosphereState {
+  const {
+    phase,
+    pm25 = 55,
+    humidityPct = 58,
+    windSpeedKmh = 8,
+    temperatureC = 18,
+    rainMm = 0,
+    weatherIcon,
+    inversionRisk = 'moderate',
+    now = new Date(),
+  } = params;
+
+  const monthStr = new Intl.DateTimeFormat('en-US', {
+    month: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  }).format(now);
+  const monthNum = Number.parseInt(monthStr, 10);
+  // Indian winter season spans November through February (11, 12, 1, 2)
+  const isWinter = monthNum >= 11 || monthNum <= 2 || temperatureC <= 19;
+  const isRaining = weatherIcon === 'rain' || rainMm >= 1.2;
+
+  // Clean sky -> low cloud density (0.14..0.28); cloudy/rainy -> high cloud density (0.68..0.95)
+  let cloudDensity = 0.24;
+  if (isRaining) {
+    cloudDensity = 0.9;
+  } else if (weatherIcon === 'cloud') {
+    cloudDensity = 0.74;
+  } else if (weatherIcon === 'smog') {
+    cloudDensity = 0.42;
+  } else if (weatherIcon === 'sun') {
+    cloudDensity = 0.14;
+  } else if (pm25 < 40 && humidityPct < 65) {
+    cloudDensity = 0.16;
+  }
+
+  if (humidityPct >= 78 && !isRaining) {
+    cloudDensity = Math.min(0.88, cloudDensity + 0.22);
+  } else if (humidityPct <= 45 && !isRaining) {
+    cloudDensity = Math.max(0.12, cloudDensity - 0.08);
+  }
+
+  // Winter / inversion / high PM2.5 fog intensity
+  let fogIntensity = 0;
+  if (isWinter) {
+    fogIntensity += phase === 'afternoon' ? 0.14 : 0.34;
+  }
+  if (inversionRisk === 'trapped') {
+    fogIntensity += 0.26;
+  } else if (inversionRisk === 'moderate') {
+    fogIntensity += 0.12;
+  }
+  if (pm25 >= 110) fogIntensity += 0.22;
+  else if (pm25 >= 65) fogIntensity += 0.12;
+  if (humidityPct >= 75) fogIntensity += 0.14;
+  fogIntensity = Math.max(0, Math.min(0.88, Math.round(fogIntensity * 100) / 100));
+
+  const windFactor = Math.max(0.3, Math.min(2.4, windSpeedKmh / 9));
+
+  return {
+    phase,
+    cloudDensity: Math.max(0.1, Math.min(0.95, Math.round(cloudDensity * 100) / 100)),
+    fogIntensity,
+    isWinter,
+    isRaining,
+    windFactor,
+  };
 }
 

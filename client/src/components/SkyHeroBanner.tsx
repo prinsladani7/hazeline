@@ -1,10 +1,11 @@
 import React from 'react';
-import { Clock, MoonStar, Sun, Sunrise, Sunset } from 'lucide-react';
+import { Clock, Cloud, CloudFog, MoonStar, Sun, Sunrise, Sunset } from 'lucide-react';
 import type { AirQualitySnapshot, LocationTarget } from '@shared/types';
-import type { SkyThemeDescriptor } from '../utils/skyTheme';
+import type { SkyAtmosphereState, SkyThemeDescriptor } from '../utils/skyTheme';
 
 interface SkyHeroBannerProps {
   descriptor: SkyThemeDescriptor;
+  atmosphere: SkyAtmosphereState;
   clockLabel: string;
   location: LocationTarget;
   snapshot: AirQualitySnapshot | null;
@@ -12,6 +13,7 @@ interface SkyHeroBannerProps {
 
 export const SkyHeroBanner: React.FC<SkyHeroBannerProps> = ({
   descriptor,
+  atmosphere,
   clockLabel,
   location,
   snapshot,
@@ -24,6 +26,13 @@ export const SkyHeroBanner: React.FC<SkyHeroBannerProps> = ({
         : descriptor.phase === 'evening'
           ? Sunset
           : MoonStar;
+
+  const cloudLabel =
+    atmosphere.isRaining
+      ? 'Rain Clouds'
+      : atmosphere.cloudDensity >= 0.6
+        ? 'Cloudy Sky'
+        : 'Clear Sky';
 
   return (
     <div className="sky-hero-banner mb-3">
@@ -39,9 +48,14 @@ export const SkyHeroBanner: React.FC<SkyHeroBannerProps> = ({
             <span className="badge rounded-pill bg-sky-soft text-sky mono d-inline-flex align-items-center gap-1">
               <Clock size={11} /> {clockLabel}
             </span>
-            <span className="badge rounded-pill bg-ochre-soft text-ochre">
-              {descriptor.badgeText}
+            <span className="badge rounded-pill bg-violet-soft text-violet d-inline-flex align-items-center gap-1">
+              <Cloud size={11} /> {cloudLabel}
             </span>
+            {atmosphere.fogIntensity >= 0.25 && (
+              <span className="badge rounded-pill bg-ochre-soft text-ochre d-inline-flex align-items-center gap-1">
+                <CloudFog size={11} /> {atmosphere.isWinter ? 'Winter Fog' : 'Mist'}
+              </span>
+            )}
             {snapshot && (
               <span className="badge rounded-pill bg-pine-soft text-pine mono">
                 {snapshot.current.temperatureC}°C · {snapshot.current.windSpeedKmh} km/h

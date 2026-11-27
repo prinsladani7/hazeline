@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeSkyAtmosphere,
   getIstClockInfo,
   getSkyThemeDescriptor,
   resolvePhaseFromHour,
@@ -35,6 +36,33 @@ describe('Dynamic time-of-day sky theme resolution', () => {
     const forcedEvening = getSkyThemeDescriptor('evening', istMorning);
     expect(forcedEvening.phase).toBe('evening');
     expect(forcedEvening.isDarkSurface).toBe(true);
+  });
+
+  it('scales cloud density for clean vs cloudy weather and activates winter fog', () => {
+    const winterDate = new Date('2026-11-27T15:00:00.000Z');
+    const cleanSky = computeSkyAtmosphere({
+      phase: 'night',
+      pm25: 24,
+      humidityPct: 48,
+      weatherIcon: 'sun',
+      inversionRisk: 'dispersing',
+      temperatureC: 16,
+      now: winterDate,
+    });
+    const cloudySky = computeSkyAtmosphere({
+      phase: 'night',
+      pm25: 130,
+      humidityPct: 86,
+      weatherIcon: 'cloud',
+      inversionRisk: 'trapped',
+      temperatureC: 11,
+      now: winterDate,
+    });
+
+    expect(cleanSky.cloudDensity).toBeLessThan(0.25);
+    expect(cloudySky.cloudDensity).toBeGreaterThan(0.7);
+    expect(cloudySky.isWinter).toBe(true);
+    expect(cloudySky.fogIntensity).toBeGreaterThan(cleanSky.fogIntensity);
   });
 });
 
