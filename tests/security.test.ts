@@ -57,6 +57,41 @@ describe('HazeLine security defenses', () => {
     expect(safe.headers['x-content-type-options']).toBe('nosniff');
     expect(safe.headers['permissions-policy']).toContain('geolocation=(self)');
     expect(safe.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+
+    const prevEnv = serverConfig.nodeEnv;
+    try {
+      serverConfig.nodeEnv = 'production';
+      // Same-origin module/stylesheet requests in production must succeed even when ALLOWED_ORIGINS is empty
+      const sameOrigin = await request(app)
+        .get('/api/health')
+        .set('Host', 'localhost:3000')
+        .set('Origin', 'http://localhost:3000');
+      expect(sameOrigin.status).toBe(200);
+      expect(sameOrigin.headers['strict-transport-security']).toBeUndefined();
+      expect(sameOrigin.headers['content-security-policy']).not.toContain(
+        'upgrade-insecure-requests',
+      );
+
+      // HTTPS proxy requests get HSTS + upgrade-insecure-requests
+      const httpsReq = await request(app)
+        .get('/api/health')
+        .set('Host', 'hazeline.example')
+        .set('x-forwarded-proto', 'https');
+      expect(httpsReq.status).toBe(200);
+      expect(httpsReq.headers['strict-transport-security']).toContain('max-age=');
+      expect(httpsReq.headers['content-security-policy']).toContain(
+        'upgrade-insecure-requests',
+      );
+
+      // Cross-origin malicious requests remain blocked in production
+      const evilProd = await request(app)
+        .get('/api/health')
+        .set('Host', 'localhost:3000')
+        .set('Origin', 'https://evil-attacker.example');
+      expect(evilProd.status).toBe(403);
+    } finally {
+      serverConfig.nodeEnv = prevEnv;
+    }
   });
 
   it('protects admin routes and creates backups when authorized', async () => {

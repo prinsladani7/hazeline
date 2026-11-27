@@ -13,6 +13,7 @@ import {
   extraSecurityHeaders,
   globalApiLimiter,
   guardAgainstMaliciousInput,
+  isHttpsRequest,
   requireApiAuthAndOrigin,
 } from './security.js';
 
@@ -25,30 +26,40 @@ export function createApp(): express.Express {
 
   app.use(enforceHttpsInProduction);
   app.use(extraSecurityHeaders);
-  app.use(
-    helmet({
-      hsts:
-        serverConfig.nodeEnv === 'production'
-          ? { maxAge: 31536000, includeSubDomains: true, preload: true }
-          : false,
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'"],
-          scriptSrc: ["'self'"],
-          objectSrc: ["'none'"],
-          baseUri: ["'self'"],
-          formAction: ["'self'"],
-          frameAncestors: ["'none'"],
-          upgradeInsecureRequests:
-            serverConfig.nodeEnv === 'production' ? [] : null,
-        },
-      },
-    }),
-  );
+
+  const baseCspDirectives = {
+    defaultSrc: ["'self'"],
+    styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+    fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+    imgSrc: ["'self'", 'data:'],
+    connectSrc: ["'self'"],
+    scriptSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    baseUri: ["'self'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"],
+  };
+
+  // Enforce HSTS and upgrade-insecure-requests only over real HTTPS connections
+  // so local plain-HTTP production runs (e.g. start.exe on http://localhost:3000) never fail asset loads.
+  const httpsHelmet = helmet({
+    hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+    contentSecurityPolicy: {
+      directives: { ...baseCspDirectives, upgradeInsecureRequests: [] },
+    },
+  });
+  const httpHelmet = helmet({
+    hsts: false,
+    contentSecurityPolicy: {
+      directives: { ...baseCspDirectives, upgradeInsecureRequests: null },
+    },
+  });
+
+  app.use((req, res, next) => {
+    const useHttpsHardening =
+      serverConfig.nodeEnv === 'production' && isHttpsRequest(req);
+    (useHttpsHardening ? httpsHelmet : httpHelmet)(req, res, next);
+  });
 
   app.use(cors(buildCorsOptions()));
   app.use(

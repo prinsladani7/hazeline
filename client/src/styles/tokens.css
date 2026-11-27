@@ -375,9 +375,18 @@ body {
 
 :root[data-sky='evening'] .table-light,
 :root[data-sky='night'] .table-light {
-  --bs-table-bg: rgba(255, 255, 255, 0.06);
+  --bs-table-bg: var(--bg-surface-solid);
   --bs-table-color: var(--text-primary);
+  background-color: var(--bg-surface-solid);
   color: var(--text-primary);
+}
+
+:root[data-sky='evening'] .btn-dark,
+:root[data-sky='night'] .btn-dark {
+  --bs-btn-bg: #334155;
+  --bs-btn-border-color: rgba(148, 163, 184, 0.45);
+  --bs-btn-hover-bg: #475569;
+  --bs-btn-color: #ffffff;
 }
 
 :root[data-sky='evening'] .modal-content,

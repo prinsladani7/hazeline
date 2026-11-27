@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { CorsOptions } from 'cors';
+import type { CorsOptions, CorsOptionsDelegate } from 'cors';
 import type { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { serverConfig } from './config.js';
@@ -76,9 +76,26 @@ export function guardAgainstMaliciousInput(
 }
 
 /**
- * Locked-down CORS configuration (never wildcard '*').
+ * Returns true when the incoming request arrived over HTTPS (directly or via proxy).
  */
-export function buildCorsOptions(): CorsOptions {
+export function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = req.header('x-forwarded-proto');
+  return Boolean(
+    proto &&
+      proto
+        .split(',')
+        .some((part) => part.trim().toLowerCase() === 'https'),
+  );
+}
+
+/**
+ * Request-aware locked-down CORS policy:
+ * - Always permits same-origin browser requests (e.g. module scripts / CSS with crossorigin on own host)
+ * - Permits explicitly configured ALLOWED_ORIGINS (plus local dev ports outside production)
+ * - Rejects all untrusted external origins with 403
+ */
+export function buildCorsOptions(): CorsOptionsDelegate<Request> {
   const devOrigins = new Set([
     'http://localhost:5173',
     'http://127.0.0.1:5173',
@@ -90,31 +107,53 @@ export function buildCorsOptions(): CorsOptions {
     for (const o of devOrigins) allowed.add(o);
   }
 
-  return {
-    origin(origin, callback) {
-      // Allow same-origin / non-browser requests (e.g. curl, mobile native, tests)
-      if (!origin) {
-        callback(null, true);
+  return (req, callback) => {
+    const reqOrigin = req.header('origin');
+    const reqHost = (req.get('host') ?? '').toLowerCase();
+
+    const baseOpts: CorsOptions = {
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'x-gemini-api-key',
+        'x-admin-token',
+        'x-api-token',
+        'x-hazeline-signature',
+        'x-hazeline-timestamp',
+      ],
+      credentials: false,
+      maxAge: 600,
+    };
+
+    // Allow non-CORS / curl / server-to-server requests without Origin header
+    if (!reqOrigin) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+
+    // Always allow same-origin requests (module scripts, stylesheets, fetch on own host)
+    try {
+      const parsedOrigin = new URL(reqOrigin);
+      if (
+        (parsedOrigin.protocol === 'http:' || parsedOrigin.protocol === 'https:') &&
+        reqHost &&
+        parsedOrigin.host.toLowerCase() === reqHost
+      ) {
+        callback(null, { ...baseOpts, origin: true });
         return;
       }
-      if (allowed.has(origin)) {
-        callback(null, true);
-        return;
-      }
+    } catch {
       callback(new Error('Origin not allowed by CORS policy'));
-    },
-    methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'x-gemini-api-key',
-      'x-admin-token',
-      'x-api-token',
-      'x-hazeline-signature',
-      'x-hazeline-timestamp',
-    ],
-    credentials: false,
-    maxAge: 600,
+      return;
+    }
+
+    if (allowed.has(reqOrigin)) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+
+    callback(new Error('Origin not allowed by CORS policy'));
   };
 }
 
