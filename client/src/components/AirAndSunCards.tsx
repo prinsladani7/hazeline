@@ -3,17 +3,20 @@ import {
   Activity,
   Bike,
   Bug,
+  Compass,
   Fan,
   ShieldCheck,
   Sparkles,
   ThermometerSnowflake,
 } from 'lucide-react';
 import type { AirQualitySnapshot, ExposureAudit } from '@shared/types';
+import type { CelestialState } from '../utils/skyTheme';
 import { formatLocalSlotIst } from '../utils/timeFormat';
 
 interface AirAndSunCardsProps {
   snapshot: AirQualitySnapshot;
   audit: ExposureAudit;
+  celestial: CelestialState;
   onOpenAdvisorTab: (tab: 'overview' | 'outlook' | 'metrics' | 'air' | 'briefing') => void;
 }
 
@@ -28,6 +31,7 @@ function getAqiSeverityLabel(pm25: number): string {
 export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
   snapshot,
   audit,
+  celestial,
   onOpenAdvisorTab,
 }) => {
   const { current } = snapshot;
@@ -42,11 +46,11 @@ export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
   const sunriseStr = snapshot.sunriseIso ? snapshot.sunriseIso.slice(11, 16) : '07:03';
   const sunsetStr = snapshot.sunsetIso ? snapshot.sunsetIso.slice(11, 16) : '17:52';
 
-  // Position glowing orb along the sunrise-sunset parabolic horizon
-  const nowHour = Number.parseInt(current.time.slice(11, 13), 10) || 20;
-  const dayFrac = Math.max(0.05, Math.min(0.95, (nowHour - 7) / 11));
-  const sunOrbX = 30 + dayFrac * 240;
-  const sunOrbY = 82 - Math.sin(dayFrac * Math.PI) * 58;
+  // Position glowing Sun orb & Moon orb along East->South->West trajectory arc
+  const sunOrbX = 30 + celestial.sunArcProgress * 240;
+  const sunOrbY = 82 - Math.sin(celestial.sunArcProgress * Math.PI) * 58;
+  const moonOrbX = 30 + celestial.moonArcProgress * 240;
+  const moonOrbY = 82 - Math.sin(celestial.moonArcProgress * Math.PI) * 56;
 
   const outdoorRating = current.pm25 <= 35 ? 'Good' : current.pm25 <= 80 ? 'Fair' : 'Poor';
   const stargazeRating =
@@ -194,12 +198,18 @@ export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
         </div>
       </div>
 
-      {/* Screenshot 3 & 4: Sunrise & Sunset + Moonrise & Moonset Arc Card */}
+      {/* Screenshot 3 & 4: Sunrise/Sunset, Daily Moon Phase & Sun/Moon Direction Card */}
       <div className="wx-glass-card p-3 p-md-4">
-        <div className="small fw-semibold opacity-75 mb-2">
-          Sunrise &amp; sunset
+        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <span className="small fw-semibold opacity-75">
+            Sun &amp; Moon Trajectory ({celestial.moonEmoji} {celestial.moonPhaseName})
+          </span>
+          <span className="badge rounded-pill bg-muted-warm text-body mono small">
+            {celestial.moonIlluminationPct}% lit · Day {celestial.moonAgeDays}/29.5
+          </span>
         </div>
-        <svg viewBox="0 0 300 96" className="w-100" style={{ maxHeight: 112 }} aria-label="Sun arc trajectory">
+
+        <svg viewBox="0 0 300 104" className="w-100" style={{ maxHeight: 120 }} aria-label="Sun and Moon sky trajectory">
           <defs>
             <linearGradient id="sunArcStroke" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
@@ -207,7 +217,10 @@ export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
               <stop offset="100%" stopColor="rgba(255,255,255,0.22)" />
             </linearGradient>
           </defs>
-          <line x1="0" y1="84" x2="300" y2="84" stroke="currentColor" strokeOpacity="0.16" />
+          <text x="16" y="98" fontSize="9" fill="currentColor" opacity="0.6" fontFamily="var(--font-mono)">E</text>
+          <text x="150" y="98" textAnchor="middle" fontSize="9" fill="currentColor" opacity="0.6" fontFamily="var(--font-mono)">S</text>
+          <text x="284" y="98" textAnchor="end" fontSize="9" fill="currentColor" opacity="0.6" fontFamily="var(--font-mono)">W</text>
+          <line x1="0" y1="84" x2="300" y2="84" stroke="currentColor" strokeOpacity="0.18" />
           <path
             d="M 30 84 Q 150 -10 270 84"
             fill="none"
@@ -221,23 +234,75 @@ export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
             strokeOpacity={0.14}
             strokeWidth="1.5"
           />
-          {nowHour >= 6 && nowHour <= 18 && (
-            <circle cx={sunOrbX} cy={sunOrbY} r="5.5" fill="#fde047" />
+          {celestial.sunAboveHorizon && (
+            <g>
+              <circle cx={sunOrbX} cy={sunOrbY} r="10" fill="#fde047" fillOpacity="0.24" />
+              <circle cx={sunOrbX} cy={sunOrbY} r="5.5" fill="#fde047" />
+            </g>
           )}
+          <g>
+            <circle cx={moonOrbX} cy={moonOrbY} r="9" fill="#bae6fd" fillOpacity="0.2" />
+            <circle cx={moonOrbX} cy={moonOrbY} r="5" fill="#e2e8f0" />
+          </g>
         </svg>
 
-        <div className="row g-2 mt-1">
+        {/* Sun & Moon Direction Strips */}
+        <div className="row g-2 mt-2">
+          <div className="col-6">
+            <div className="p-2 px-3 rounded-3 bg-muted-warm border d-flex align-items-center justify-content-between">
+              <div>
+                <div className="small opacity-75">☀️ Sun Direction</div>
+                <div className="mono fw-bold">
+                  {celestial.sunAzimuthDeg}° {celestial.sunCardinal}
+                </div>
+                <div className="mono opacity-75" style={{ fontSize: '0.7rem' }}>
+                  {celestial.sunAboveHorizon
+                    ? `Alt ${celestial.sunElevationDeg}° (Up)`
+                    : 'Below horizon'}
+                </div>
+              </div>
+              <Compass
+                size={20}
+                className="text-ochre"
+                style={{ transform: `rotate(${celestial.sunAzimuthDeg}deg)` }}
+              />
+            </div>
+          </div>
+
+          <div className="col-6">
+            <div className="p-2 px-3 rounded-3 bg-muted-warm border d-flex align-items-center justify-content-between">
+              <div>
+                <div className="small opacity-75">{celestial.moonEmoji} Moon Direction</div>
+                <div className="mono fw-bold">
+                  {celestial.moonAzimuthDeg}° {celestial.moonCardinal}
+                </div>
+                <div className="mono opacity-75" style={{ fontSize: '0.7rem' }}>
+                  {celestial.moonAboveHorizon
+                    ? `Alt ${celestial.moonElevationDeg}° (Up)`
+                    : 'Below horizon'}
+                </div>
+              </div>
+              <Compass
+                size={20}
+                className="text-sky"
+                style={{ transform: `rotate(${celestial.moonAzimuthDeg}deg)` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="row g-2 mt-2 pt-1">
           <div className="col-6">
             <div className="small opacity-60">Sunrise</div>
             <div className="mono fw-semibold">{sunriseStr}</div>
             <div className="small opacity-60 mt-2">Moonrise</div>
-            <div className="mono fw-semibold">20:48</div>
+            <div className="mono fw-semibold">{celestial.moonriseLabel}</div>
           </div>
           <div className="col-6 text-end">
             <div className="small opacity-60">Sunset</div>
             <div className="mono fw-semibold">{sunsetStr}</div>
             <div className="small opacity-60 mt-2">Moonset</div>
-            <div className="mono fw-semibold">Tomorrow 10:46</div>
+            <div className="mono fw-semibold">{celestial.moonsetLabel}</div>
           </div>
         </div>
       </div>

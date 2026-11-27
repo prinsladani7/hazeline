@@ -55,6 +55,7 @@ import { CityManagementView } from './components/CityManagementView';
 import { SettingsView } from './components/SettingsView';
 import { useThrottledCallback } from './hooks/useTiming';
 import {
+  computeCelestialState,
   computeSkyAtmosphere,
   formatTemp,
   getIstClockInfo,
@@ -316,6 +317,33 @@ export const App: React.FC = () => {
       nowTick,
     ],
   );
+
+  const celestial = useMemo(() => {
+    const parseDecimal = (iso: string | undefined, fallback: number) => {
+      if (!iso || iso.length < 16) return fallback;
+      const h = Number.parseInt(iso.slice(11, 13), 10);
+      const m = Number.parseInt(iso.slice(14, 16), 10);
+      if (!Number.isFinite(h)) return fallback;
+      return h + (Number.isFinite(m) ? m / 60 : 0);
+    };
+    const previewHourVal = selectedPreviewHour
+      ? Number.parseInt(selectedPreviewHour.time.slice(11, 13), 10)
+      : undefined;
+    const targetDate = selectedPreviewHour
+      ? new Date(`${selectedPreviewHour.time}:00+05:30`)
+      : nowTick;
+    return computeCelestialState({
+      date: Number.isNaN(targetDate.getTime()) ? nowTick : targetDate,
+      hour24: Number.isFinite(previewHourVal) ? previewHourVal : undefined,
+      sunriseHour: parseDecimal(snapshot?.sunriseIso, 6.95),
+      sunsetHour: parseDecimal(snapshot?.sunsetIso, 17.95),
+    });
+  }, [
+    selectedPreviewHour,
+    nowTick,
+    snapshot?.sunriseIso,
+    snapshot?.sunsetIso,
+  ]);
 
   // Sync live weather stats into savedCities cache for City Management cards
   useEffect(() => {
@@ -819,7 +847,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="sky-app-shell">
-      <LiveSkyCanvas atmosphere={atmosphere} />
+      <LiveSkyCanvas atmosphere={atmosphere} celestial={celestial} />
       <div className="sky-app-content">
       {/* Fixed Top Header Bar */}
       <header className="wx-fixed-header no-print">
@@ -1043,6 +1071,7 @@ export const App: React.FC = () => {
                       <SkyHeroBanner
                         descriptor={skyInfo}
                         atmosphere={atmosphere}
+                        celestial={celestial}
                         clockLabel={displayClockLabel}
                         location={location}
                         snapshot={snapshot}
@@ -1113,6 +1142,7 @@ export const App: React.FC = () => {
                       <AirAndSunCards
                         snapshot={snapshot}
                         audit={effectiveAudit}
+                        celestial={celestial}
                         onOpenAdvisorTab={(tab) => navigateTab(tab)}
                       />
                     </div>

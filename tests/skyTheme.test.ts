@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeCelestialState,
   computeSkyAtmosphere,
   getIstClockInfo,
   getSkyThemeDescriptor,
@@ -63,6 +64,22 @@ describe('Dynamic time-of-day sky theme resolution', () => {
     expect(cloudySky.cloudDensity).toBeGreaterThan(0.7);
     expect(cloudySky.isWinter).toBe(true);
     expect(cloudySky.fogIntensity).toBeGreaterThan(cleanSky.fogIntensity);
+  });
+
+  it('changes daily moon phase from Half -> Full -> Half and computes Sun/Moon directions', () => {
+    // Compare day-by-day lunar progression across 7 days (e.g. Half -> Full)
+    const d1 = computeCelestialState({ date: new Date('2026-11-17T15:00:00.000Z'), hour24: 13 });
+    const d2 = computeCelestialState({ date: new Date('2026-11-24T15:00:00.000Z'), hour24: 22 });
+    const d3 = computeCelestialState({ date: new Date('2026-12-01T15:00:00.000Z'), hour24: 22 });
+
+    expect(d2.moonIlluminationPct).toBeGreaterThan(d1.moonIlluminationPct);
+    expect(d3.moonIlluminationPct).toBeLessThan(d2.moonIlluminationPct);
+    expect(d1.sunAboveHorizon).toBe(true);
+    expect(d1.sunAzimuthDeg).toBeGreaterThanOrEqual(100);
+    expect(d1.sunAzimuthDeg).toBeLessThanOrEqual(260);
+    expect(d1.sunCardinal.length).toBeGreaterThan(0);
+    expect(d2.moonCardinal.length).toBeGreaterThan(0);
+    expect(d2.moonriseLabel).toMatch(/^\d{2}:\d{2}$/);
   });
 });
 

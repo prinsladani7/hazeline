@@ -10,6 +10,173 @@ export interface SkyAtmosphereState {
   windFactor: number;
 }
 
+export interface CelestialState {
+  moonCycle: number; // 0 (New) -> 0.25 (First Qtr Half) -> 0.5 (Full) -> 0.75 (Last Qtr Half) -> 1
+  moonAgeDays: number;
+  moonIlluminationPct: number;
+  moonPhaseName: string;
+  moonEmoji: string;
+  isWaxing: boolean;
+  sunAzimuthDeg: number;
+  sunCardinal: string;
+  sunElevationDeg: number;
+  sunArcProgress: number; // 0..1 East->West while up
+  sunAboveHorizon: boolean;
+  moonAzimuthDeg: number;
+  moonCardinal: string;
+  moonElevationDeg: number;
+  moonArcProgress: number; // 0..1 East->West night transit arc
+  moonAboveHorizon: boolean;
+  moonriseLabel: string;
+  moonsetLabel: string;
+}
+
+const KNOWN_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+const SYNODIC_MONTH_MS = 29.53058867 * 86_400_000;
+
+function formatDecimalHour(hr: number): string {
+  const norm = ((hr % 24) + 24) % 24;
+  const hh = Math.floor(norm);
+  const mm = Math.floor((norm - hh) * 60);
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Computes daily lunar phase progression (Half -> Full -> Half -> New)
+ * and real-time Sun & Moon compass azimuth directions and elevations for India.
+ */
+export function computeCelestialState(params: {
+  date: Date;
+  hour24?: number;
+  sunriseHour?: number;
+  sunsetHour?: number;
+}): CelestialState {
+  const { date, sunriseHour = 6.95, sunsetHour = 17.95 } = params;
+
+  let hour24 = params.hour24;
+  if (hour24 === undefined) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Kolkata',
+    })
+      .format(date)
+      .split(':');
+    const hh = Number.parseInt(parts[0] ?? '12', 10) % 24;
+    const mm = Number.parseInt(parts[1] ?? '0', 10);
+    hour24 = hh + mm / 60;
+  }
+
+  const cycle =
+    ((((date.getTime() - KNOWN_NEW_MOON_MS) / SYNODIC_MONTH_MS) % 1) + 1) % 1;
+  const moonAgeDays = Math.round(cycle * 29.53058867 * 10) / 10;
+  const illuminationFrac = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+  const moonIlluminationPct = Math.round(illuminationFrac * 100);
+  const isWaxing = cycle < 0.5;
+
+  let moonPhaseName = 'Waning Gibbous';
+  let moonEmoji = '🌖';
+  if (cycle < 0.03 || cycle >= 0.97) {
+    moonPhaseName = 'New Moon';
+    moonEmoji = '🌑';
+  } else if (cycle < 0.22) {
+    moonPhaseName = 'Waxing Crescent';
+    moonEmoji = '🌒';
+  } else if (cycle < 0.28) {
+    moonPhaseName = 'First Quarter Half';
+    moonEmoji = '🌓';
+  } else if (cycle < 0.47) {
+    moonPhaseName = 'Waxing Gibbous';
+    moonEmoji = '🌔';
+  } else if (cycle < 0.53) {
+    moonPhaseName = 'Full Moon';
+    moonEmoji = '🌕';
+  } else if (cycle < 0.72) {
+    moonPhaseName = 'Waning Gibbous';
+    moonEmoji = '🌖';
+  } else if (cycle < 0.78) {
+    moonPhaseName = 'Last Quarter Half';
+    moonEmoji = '🌗';
+  } else {
+    moonPhaseName = 'Waning Crescent';
+    moonEmoji = '🌘';
+  }
+
+  // Sun Azimuth & Elevation in India (East ~108° -> South 180° -> West ~252°)
+  const sunAboveHorizon = hour24 >= sunriseHour && hour24 <= sunsetHour;
+  const dayLen = Math.max(8, sunsetHour - sunriseHour);
+  const solarNoon = sunriseHour + dayLen / 2;
+
+  let sunArcProgress = 0.5;
+  let sunAzimuthDeg = 180;
+  let sunElevationDeg = 0;
+
+  if (sunAboveHorizon) {
+    sunArcProgress = Math.max(
+      0.02,
+      Math.min(0.98, (hour24 - sunriseHour) / dayLen),
+    );
+    sunAzimuthDeg = Math.round(106 + sunArcProgress * 148);
+    sunElevationDeg = Math.round(Math.sin(sunArcProgress * Math.PI) * 52);
+  } else {
+    // Night-side solar nadir azimuth sweeps WNW -> North -> ENE
+    const nightElapsed =
+      hour24 > sunsetHour ? hour24 - sunsetHour : hour24 + (24 - sunsetHour);
+    const nightLen = 24 - dayLen;
+    const nf = Math.max(0, Math.min(1, nightElapsed / nightLen));
+    sunAzimuthDeg = Math.round((254 + nf * 212) % 360);
+    sunElevationDeg = -Math.round(Math.sin(nf * Math.PI) * 52);
+    sunArcProgress = nf;
+  }
+
+  // Lunar transit lags Sun by cycle * 24 hours each synodic month
+  const moonTransitHour = (solarNoon + cycle * 24) % 24;
+  const moonriseHour = (moonTransitHour - 6 + 24) % 24;
+  const moonsetHour = (moonTransitHour + 6) % 24;
+
+  // Signed hour delta from lunar meridian transit (-12 .. +12)
+  let deltaMoon = ((hour24 - moonTransitHour + 36) % 24) - 12;
+  const moonAboveHorizon = Math.abs(deltaMoon) <= 6.2;
+  let moonArcProgress = 0.5;
+  let moonAzimuthDeg = 180;
+  let moonElevationDeg = 0;
+
+  if (moonAboveHorizon) {
+    moonArcProgress = Math.max(0.04, Math.min(0.96, (deltaMoon + 6) / 12));
+    moonAzimuthDeg = Math.round(92 + moonArcProgress * 176);
+    moonElevationDeg = Math.round(Math.sin(moonArcProgress * Math.PI) * 58);
+  } else {
+    const offDelta = deltaMoon > 0 ? deltaMoon - 6 : deltaMoon + 18;
+    const nf = Math.max(0, Math.min(1, offDelta / 12));
+    moonAzimuthDeg = Math.round((268 + nf * 184) % 360);
+    moonElevationDeg = -Math.round(Math.sin(nf * Math.PI) * 50);
+    // Keep visual sky night arc smooth when user previews a night hour
+    moonArcProgress = 0.18 + ((hour24 + 4) % 10) * 0.07;
+  }
+
+  return {
+    moonCycle: cycle,
+    moonAgeDays,
+    moonIlluminationPct,
+    moonPhaseName,
+    moonEmoji,
+    isWaxing,
+    sunAzimuthDeg,
+    sunCardinal: degToCardinal(sunAzimuthDeg),
+    sunElevationDeg,
+    sunArcProgress,
+    sunAboveHorizon,
+    moonAzimuthDeg,
+    moonCardinal: degToCardinal(moonAzimuthDeg),
+    moonElevationDeg,
+    moonArcProgress,
+    moonAboveHorizon,
+    moonriseLabel: formatDecimalHour(moonriseHour),
+    moonsetLabel: formatDecimalHour(moonsetHour),
+  };
+}
+
 export interface SkyThemeDescriptor {
   phase: TimeOfDayPhase;
   label: string;

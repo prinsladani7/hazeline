@@ -1,11 +1,16 @@
 import React from 'react';
-import { Clock, Cloud, CloudFog, MoonStar, Sun, Sunrise, Sunset } from 'lucide-react';
+import { Clock, Cloud, CloudFog, Compass, MoonStar, Sun, Sunrise, Sunset } from 'lucide-react';
 import type { AirQualitySnapshot, LocationTarget } from '@shared/types';
-import type { SkyAtmosphereState, SkyThemeDescriptor } from '../utils/skyTheme';
+import type {
+  CelestialState,
+  SkyAtmosphereState,
+  SkyThemeDescriptor,
+} from '../utils/skyTheme';
 
 interface SkyHeroBannerProps {
   descriptor: SkyThemeDescriptor;
   atmosphere: SkyAtmosphereState;
+  celestial: CelestialState;
   clockLabel: string;
   location: LocationTarget;
   snapshot: AirQualitySnapshot | null;
@@ -14,6 +19,7 @@ interface SkyHeroBannerProps {
 export const SkyHeroBanner: React.FC<SkyHeroBannerProps> = ({
   descriptor,
   atmosphere,
+  celestial,
   clockLabel,
   location,
   snapshot,
@@ -50,6 +56,18 @@ export const SkyHeroBanner: React.FC<SkyHeroBannerProps> = ({
             </span>
             <span className="badge rounded-pill bg-violet-soft text-violet d-inline-flex align-items-center gap-1">
               <Cloud size={11} /> {cloudLabel}
+            </span>
+            <span
+              className="badge rounded-pill bg-muted-warm text-body mono d-inline-flex align-items-center gap-1"
+              title={`Moon Age ${celestial.moonAgeDays}d · Solar Elevation ${celestial.sunElevationDeg}°`}
+            >
+              {celestial.moonEmoji} {celestial.moonPhaseName} ({celestial.moonIlluminationPct}%)
+            </span>
+            <span className="badge rounded-pill bg-teal-soft text-teal mono d-inline-flex align-items-center gap-1">
+              <Compass size={11} />
+              {celestial.sunAboveHorizon
+                ? `Sun ${celestial.sunAzimuthDeg}° ${celestial.sunCardinal}`
+                : `Moon ${celestial.moonAzimuthDeg}° ${celestial.moonCardinal}`}
             </span>
             {atmosphere.fogIntensity >= 0.25 && (
               <span className="badge rounded-pill bg-ochre-soft text-ochre d-inline-flex align-items-center gap-1">
