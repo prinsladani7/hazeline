@@ -44,6 +44,7 @@ export interface HourlyPoint {
   visibilityKm?: number;
   pressureHpa?: number;
   cloudCoverPct?: number;
+  rainMm?: number;
   boundaryLayerM: number;
   inversionRisk: InversionRisk;
 }
@@ -65,6 +66,7 @@ export interface AirQualitySnapshot {
   fetchedAt: string;
   sunriseIso?: string;
   sunsetIso?: string;
+  currentHourIndex?: number;
   current: HourlyPoint & { category: AqiCategory };
   sourceFingerprint?: SourceFingerprint;
   dailyPeakPm25: number;

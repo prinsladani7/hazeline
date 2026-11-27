@@ -79,6 +79,7 @@ interface WeatherApiResult {
     visibility?: Array<number | null>;
     surface_pressure?: Array<number | null>;
     cloud_cover?: Array<number | null>;
+    precipitation?: Array<number | null>;
     boundary_layer_height?: Array<number | null>;
   };
 }
@@ -272,10 +273,11 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
   const baseDate = new Date();
   baseDate.setMinutes(0, 0, 0);
 
-  // Use latitude as deterministic seed for realistic winter-smog diurnal profile
+  // Generate 25 points spanning 12 previous hours + current hour + 12 next hours
   const latSeverity = Math.abs(location.latitude - 30) < 12 ? 145 : 78;
-  const hourly: HourlyPoint[] = Array.from({ length: 24 }, (_, idx) => {
-    const t = new Date(baseDate.getTime() + idx * 3600_000);
+  const hourly: HourlyPoint[] = Array.from({ length: 25 }, (_, idx) => {
+    const offset = idx - 12;
+    const t = new Date(baseDate.getTime() + offset * 3600_000);
     const hour = t.getHours();
     const isMorningPeak = hour >= 6 && hour <= 10;
     const isEveningPeak = hour >= 18 && hour <= 23;
@@ -306,24 +308,27 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
       co: isEveningPeak ? 1280 : 760,
       usAqi: category.aqi,
       europeanAqi: Math.min(100, Math.round(pm25 * 0.8)),
-      temperatureC: isAfternoonMix ? 14 : 6,
-      apparentTempC: isAfternoonMix ? 14 : 5,
+      temperatureC: isAfternoonMix ? 24 : 16,
+      apparentTempC: isAfternoonMix ? 23 : 15,
       humidityPct: isAfternoonMix ? 48 : 78,
       windSpeedKmh,
       windDirectionDeg: 25,
       uvIndex: isAfternoonMix ? 4 : 0,
       visibilityKm: isAfternoonMix ? 11.5 : 4.2,
       pressureHpa: 1016,
-      cloudCoverPct: 35,
+      cloudCoverPct: isAfternoonMix ? 20 : 48,
+      rainMm: 0,
       so2: 9,
       boundaryLayerM,
       inversionRisk: classifyInversionRisk(boundaryLayerM, windSpeedKmh),
     };
   });
 
-  const currentPoint = hourly[0]!;
-  const { inversionSummary, ventilationWindows } =
-    analyzeVentilationWindows(hourly);
+  const currentHourIndex = 12;
+  const currentPoint = hourly[currentHourIndex]!;
+  const { inversionSummary, ventilationWindows } = analyzeVentilationWindows(
+    hourly.slice(currentHourIndex),
+  );
 
   return {
     location,
@@ -331,6 +336,7 @@ function buildFallbackSnapshot(location: LocationTarget): AirQualitySnapshot {
     fetchedAt: new Date().toISOString(),
     sunriseIso: `${baseDate.toISOString().slice(0, 10)}T07:03`,
     sunsetIso: `${baseDate.toISOString().slice(0, 10)}T17:52`,
+    currentHourIndex,
     current: {
       ...currentPoint,
       category: classifyPm25(currentPoint.pm25),
@@ -384,6 +390,7 @@ export async function fetchAirQualitySnapshot(
     'pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide,us_aqi,european_aqi',
   );
   aqUrl.searchParams.set('timezone', 'auto');
+  aqUrl.searchParams.set('past_days', '1');
   aqUrl.searchParams.set('forecast_days', '2');
 
   const weatherUrl = new URL('https://api.open-meteo.com/v1/forecast');
@@ -391,10 +398,11 @@ export async function fetchAirQualitySnapshot(
   weatherUrl.searchParams.set('longitude', String(location.longitude));
   weatherUrl.searchParams.set(
     'hourly',
-    'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,uv_index,visibility,surface_pressure,cloud_cover,boundary_layer_height',
+    'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,uv_index,visibility,surface_pressure,cloud_cover,precipitation,boundary_layer_height',
   );
   weatherUrl.searchParams.set('daily', 'sunrise,sunset');
   weatherUrl.searchParams.set('timezone', 'auto');
+  weatherUrl.searchParams.set('past_days', '1');
   weatherUrl.searchParams.set('forecast_days', '2');
 
   try {
@@ -431,6 +439,7 @@ export async function fetchAirQualitySnapshot(
         visKm: number;
         pressure: number;
         clouds: number;
+        rainMm: number;
         pbl: number;
       }
     >();
@@ -448,18 +457,22 @@ export async function fetchAirQualitySnapshot(
           10,
         pressure: Math.round(weatherHourly.surface_pressure?.[idx] ?? 1015),
         clouds: Math.round(weatherHourly.cloud_cover?.[idx] ?? 25),
+        rainMm: Math.round((weatherHourly.precipitation?.[idx] ?? 0) * 10) / 10,
         pbl: weatherHourly.boundary_layer_height?.[idx] ?? 350,
       });
     });
 
-    const startIdx = findCurrentHourIndex(
+    const nowIdx = findCurrentHourIndex(
       aqHourly.time,
       aqJson.timezone ?? location.timezone,
     );
-    const sliceEnd = Math.min(aqHourly.time.length, startIdx + 24);
+    // Include 12 previous hours + current hour + 12 next hours (up to 25 hourly slots)
+    const fromIdx = Math.max(0, nowIdx - 12);
+    const toIdx = Math.min(aqHourly.time.length, nowIdx + 13);
+    const currentHourIndex = Math.max(0, nowIdx - fromIdx);
     const merged: HourlyPoint[] = [];
 
-    for (let i = startIdx; i < sliceEnd; i++) {
+    for (let i = fromIdx; i < toIdx; i++) {
       const time = aqHourly.time[i]!;
       const wx = weatherByTime.get(time) ?? {
         temp: 18,
@@ -471,6 +484,7 @@ export async function fetchAirQualitySnapshot(
         visKm: 10,
         pressure: 1015,
         clouds: 25,
+        rainMm: 0,
         pbl: 350,
       };
       const pm25 = aqHourly.pm2_5?.[i] ?? 18;
@@ -496,6 +510,7 @@ export async function fetchAirQualitySnapshot(
         visibilityKm: wx.visKm,
         pressureHpa: wx.pressure,
         cloudCoverPct: wx.clouds,
+        rainMm: wx.rainMm,
         boundaryLayerM: Math.round(wx.pbl),
         inversionRisk: classifyInversionRisk(wx.pbl, wx.wind),
       });
@@ -505,9 +520,10 @@ export async function fetchAirQualitySnapshot(
       throw new Error('Empty merged hourly series');
     }
 
-    const currentPoint = merged[0]!;
-    const { inversionSummary, ventilationWindows } =
-      analyzeVentilationWindows(merged);
+    const currentPoint = merged[currentHourIndex] ?? merged[0]!;
+    const { inversionSummary, ventilationWindows } = analyzeVentilationWindows(
+      merged.slice(currentHourIndex),
+    );
 
     const snapshot: AirQualitySnapshot = {
       location: {
@@ -516,8 +532,9 @@ export async function fetchAirQualitySnapshot(
       },
       source: 'open-meteo',
       fetchedAt: new Date().toISOString(),
-      sunriseIso: weatherJson.daily?.sunrise?.[0],
-      sunsetIso: weatherJson.daily?.sunset?.[0],
+      sunriseIso: weatherJson.daily?.sunrise?.[1] ?? weatherJson.daily?.sunrise?.[0],
+      sunsetIso: weatherJson.daily?.sunset?.[1] ?? weatherJson.daily?.sunset?.[0],
+      currentHourIndex,
       current: {
         ...currentPoint,
         category: classifyPm25(currentPoint.pm25),

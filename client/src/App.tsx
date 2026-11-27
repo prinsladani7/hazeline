@@ -20,6 +20,7 @@ import {
 import type {
   AirQualitySnapshot,
   DatabaseStatus,
+  HourlyPoint,
   HouseholdProfile,
   LocationTarget,
   PlanResponse,
@@ -71,6 +72,7 @@ import {
   formatTemp,
   getIstClockInfo,
   getSkyThemeDescriptor,
+  resolvePhaseFromHour,
   type SkyMode,
 } from './utils/skyTheme';
 
@@ -281,6 +283,8 @@ export const App: React.FC = () => {
         ],
   );
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const [selectedPreviewHour, setSelectedPreviewHour] =
+    useState<HourlyPoint | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const cityReqIdRef = useRef(0);
@@ -345,34 +349,54 @@ export const App: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
+  // Clear hour preview when switching cities
+  useEffect(() => {
+    setSelectedPreviewHour(null);
+  }, [location.name, location.latitude]);
+
+  // Derive sky theme & live atmosphere from clicked graph hour OR live clock
+  const previewPhaseOverride = useMemo(() => {
+    if (!selectedPreviewHour) return null;
+    const hr = Number.parseInt(selectedPreviewHour.time.slice(11, 13), 10);
+    return Number.isFinite(hr) ? resolvePhaseFromHour(hr) : null;
+  }, [selectedPreviewHour]);
+
+  const effectiveSkyMode: SkyMode = previewPhaseOverride ?? skyMode;
   const skyInfo = useMemo(
-    () => getSkyThemeDescriptor(skyMode, nowTick),
-    [skyMode, nowTick],
+    () => getSkyThemeDescriptor(effectiveSkyMode, nowTick),
+    [effectiveSkyMode, nowTick],
   );
   const clockInfo = useMemo(() => getIstClockInfo(nowTick), [nowTick]);
+  const displayClockLabel = selectedPreviewHour
+    ? `${selectedPreviewHour.time.slice(11, 16)} IST (Preview)`
+    : clockInfo.clockLabel;
   const todayForecast = timeline?.next7Days?.[0];
+  const atmoPoint = selectedPreviewHour ?? snapshot?.current;
   const atmosphere = useMemo(
     () =>
       computeSkyAtmosphere({
         phase: skyInfo.phase,
-        pm25: snapshot?.current.pm25,
-        humidityPct: snapshot?.current.humidityPct,
-        windSpeedKmh: snapshot?.current.windSpeedKmh,
-        temperatureC: snapshot?.current.temperatureC,
-        cloudCoverPct: snapshot?.current.cloudCoverPct,
-        rainMm: todayForecast?.rainMm,
-        weatherIcon: todayForecast?.weatherIcon,
-        inversionRisk: snapshot?.current.inversionRisk,
+        pm25: atmoPoint?.pm25,
+        humidityPct: atmoPoint?.humidityPct,
+        windSpeedKmh: atmoPoint?.windSpeedKmh,
+        temperatureC: atmoPoint?.temperatureC,
+        cloudCoverPct: atmoPoint?.cloudCoverPct,
+        rainMm:
+          selectedPreviewHour?.rainMm ??
+          (selectedPreviewHour ? 0 : todayForecast?.rainMm),
+        weatherIcon: selectedPreviewHour ? undefined : todayForecast?.weatherIcon,
+        inversionRisk: atmoPoint?.inversionRisk,
         now: nowTick,
       }),
     [
       skyInfo.phase,
-      snapshot?.current.pm25,
-      snapshot?.current.humidityPct,
-      snapshot?.current.windSpeedKmh,
-      snapshot?.current.temperatureC,
-      snapshot?.current.cloudCoverPct,
-      snapshot?.current.inversionRisk,
+      atmoPoint?.pm25,
+      atmoPoint?.humidityPct,
+      atmoPoint?.windSpeedKmh,
+      atmoPoint?.temperatureC,
+      atmoPoint?.cloudCoverPct,
+      atmoPoint?.inversionRisk,
+      selectedPreviewHour,
       todayForecast?.rainMm,
       todayForecast?.weatherIcon,
       nowTick,
@@ -1197,12 +1221,21 @@ export const App: React.FC = () => {
                         phase={skyInfo.phase}
                         tempUnit={tempUnit}
                         hourlyInterval={hourlyInterval}
+                        selectedPreviewHour={selectedPreviewHour}
+                        onSelectPreviewHour={(hr) => {
+                          setSelectedPreviewHour(hr);
+                          if (hr) {
+                            showToast(
+                              `Sky switched to ${hr.time.slice(11, 16)} IST (${Math.round(hr.temperatureC)}°C)`,
+                            );
+                          }
+                        }}
                         onClickPmBadge={() => navigateTab('air')}
                       />
                       <SkyHeroBanner
                         descriptor={skyInfo}
                         atmosphere={atmosphere}
-                        clockLabel={clockInfo.clockLabel}
+                        clockLabel={displayClockLabel}
                         location={location}
                         snapshot={snapshot}
                       />
@@ -1296,6 +1329,7 @@ export const App: React.FC = () => {
                       hourly={snapshot.hourly}
                       exposureCurve={effectiveAudit.hourlyComparison}
                       ventilationWindows={snapshot.ventilationWindows}
+                      onSelectHour={(hr) => setSelectedPreviewHour(hr)}
                     />
                   </section>
 

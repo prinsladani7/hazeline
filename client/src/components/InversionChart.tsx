@@ -10,6 +10,7 @@ interface InversionChartProps {
   hourly: HourlyPoint[];
   exposureCurve: HourlyExposurePoint[];
   ventilationWindows: VentilationWindow[];
+  onSelectHour?: (hour: HourlyPoint) => void;
 }
 
 function shortHour(iso: string): string {
@@ -25,8 +26,9 @@ export const InversionChart: React.FC<InversionChartProps> = ({
   hourly,
   exposureCurve,
   ventilationWindows,
+  onSelectHour,
 }) => {
-  const data = hourly.slice(0, 24);
+  const data = hourly.slice(0, 25);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [showAllHours, setShowAllHours] = useState<boolean>(true);
   const [chartWrapRef, measuredWidth] = useElementWidth<HTMLDivElement>(760);
@@ -267,7 +269,10 @@ export const InversionChart: React.FC<InversionChartProps> = ({
                   fill="transparent"
                   style={{ cursor: 'pointer' }}
                   onMouseEnter={() => setSelectedIdx(i)}
-                  onClick={() => setSelectedIdx(i)}
+                  onClick={() => {
+                    setSelectedIdx(i);
+                    onSelectHour?.(d);
+                  }}
                 />
               );
             })}

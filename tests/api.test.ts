@@ -89,7 +89,11 @@ describe('HazeLine Express API endpoints', () => {
     expect(ok.body.location.name).toBe('New Delhi');
     expect(typeof ok.body.current.pm25).toBe('number');
     expect(Array.isArray(ok.body.hourly)).toBe(true);
-    expect(ok.body.hourly.length).toBeGreaterThan(0);
+    expect(ok.body.hourly.length).toBeGreaterThanOrEqual(24);
+    expect(ok.body.currentHourIndex).toBeGreaterThanOrEqual(1);
+    expect(ok.body.current.time).toBe(
+      ok.body.hourly[ok.body.currentHourIndex].time,
+    );
   });
 
   it('POST /api/plan returns exposure audit, ledger, recommendations, and synthesis', async () => {
