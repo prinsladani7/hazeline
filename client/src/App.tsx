@@ -2,12 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Wind,
   Compass,
-  Fan,
   Sparkles,
-  Users,
   CalendarRange,
   Keyboard,
-  Award,
   CheckCircle2,
   ListPlus,
   MoreVertical,
@@ -15,13 +12,11 @@ import {
   CloudSun,
   Menu,
   X,
-  Home,
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
   DatabaseStatus,
   HourlyPoint,
-  HouseholdProfile,
   LocationTarget,
   PlanResponse,
   WeatherTimeline,
@@ -44,20 +39,12 @@ import {
 import { LocationBar } from './components/LocationBar';
 import { ObservatoryHero } from './components/ObservatoryHero';
 import { InversionChart } from './components/InversionChart';
-import { HouseholdProfileForm } from './components/HouseholdProfileForm';
-import { IndoorAirLab } from './components/IndoorAirLab';
-import { ImpactLedgerBar } from './components/ImpactLedgerBar';
-import { ActionCatalogPanel } from './components/ActionCatalogPanel';
 import { GenAiBriefingPanel } from './components/GenAiBriefingPanel';
-import { CommunityBulletin } from './components/CommunityBulletin';
 import { LungDoseAndDecisions } from './components/LungDoseAndDecisions';
 import { WeatherOutlookPanel } from './components/WeatherOutlookPanel';
 import { SkeletonDashboard } from './components/SkeletonDashboard';
-import { ConfirmModal } from './components/ConfirmModal';
 import { NotFoundPage } from './components/NotFoundPage';
 import { CommandPalette, ShortcutsModal, type CommandItem } from './components/CommandPalette';
-import { OnboardingModal } from './components/OnboardingModal';
-import { ReferralPartnerPanel } from './components/ReferralPartnerPanel';
 import { SkyHeroBanner } from './components/SkyHeroBanner';
 import { LiveSkyCanvas } from './components/LiveSkyCanvas';
 import { HourlyCurveWidget } from './components/HourlyCurveWidget';
@@ -81,20 +68,14 @@ type WorkspaceTab =
   | 'outlook'
   | 'metrics'
   | 'air'
-  | 'indoor'
-  | 'briefing'
-  | 'actions'
-  | 'community';
+  | 'briefing';
 
 const TAB_ROUTES: Record<WorkspaceTab, string> = {
   overview: '/',
   outlook: '/outlook',
   metrics: '/metrics',
   air: '/air',
-  indoor: '/indoor',
   briefing: '/ai',
-  actions: '/actions',
-  community: '/community',
 };
 
 const ROUTE_TO_TAB: Record<string, WorkspaceTab> = {
@@ -103,12 +84,8 @@ const ROUTE_TO_TAB: Record<string, WorkspaceTab> = {
   '/outlook': 'outlook',
   '/metrics': 'metrics',
   '/air': 'air',
-  '/indoor': 'indoor',
   '/ai': 'briefing',
   '/guide': 'briefing',
-  '/actions': 'actions',
-  '/community': 'community',
-  '/invite': 'community',
 };
 
 const STORAGE_KEY = 'hazeline_india_state_v1';
@@ -131,11 +108,8 @@ interface SavedCitySummary {
 }
 
 interface SavedState {
-  profile?: HouseholdProfile;
-  adoptedActionIds?: string[];
   location?: LocationTarget;
   savedCities?: SavedCitySummary[];
-  onboardingDone?: boolean;
   skyMode?: SkyMode;
   tempUnit?: 'C' | 'F';
   hourlyInterval?: '1h' | '3h';
@@ -150,55 +124,6 @@ function loadSavedState(): SavedState {
   } catch {
     return {};
   }
-}
-
-function computeProtectionTier(
-  adoptedCount: number,
-  profile: HouseholdProfile,
-): {
-  tierName: string;
-  badgeCls: string;
-  progressPct: number;
-  nextHint: string;
-} {
-  let score = adoptedCount * 15;
-  if (profile.filtrationSetup !== 'none') score += 20;
-  if (profile.maskType === 'n95_kn95') score += 15;
-  if (profile.hasVentedRangeHood || profile.cookingFuel === 'induction_electric') {
-    score += 10;
-  }
-  const pct = Math.min(100, score);
-
-  if (pct >= 80) {
-    return {
-      tierName: 'Community Champion',
-      badgeCls: 'bg-pine-soft text-pine',
-      progressPct: pct,
-      nextHint: 'Max protection tier unlocked!',
-    };
-  }
-  if (pct >= 55) {
-    return {
-      tierName: 'Smog-Ready Home',
-      badgeCls: 'bg-sky-soft text-sky',
-      progressPct: pct,
-      nextHint: 'Invite neighbors or add 1 more swap for Champion tier.',
-    };
-  }
-  if (pct >= 30) {
-    return {
-      tierName: 'Protected Tier',
-      badgeCls: 'bg-ochre-soft text-ochre',
-      progressPct: pct,
-      nextHint: 'Add indoor filtration or N95 mask to reach Smog-Ready.',
-    };
-  }
-  return {
-    tierName: 'Starter Tier',
-    badgeCls: 'bg-crimson-soft text-crimson',
-    progressPct: Math.max(10, pct),
-    nextHint: 'Adopt 2–3 habits to protect indoor breathing air.',
-  };
 }
 
 export const App: React.FC = () => {
@@ -221,15 +146,8 @@ export const App: React.FC = () => {
   );
   const [snapshot, setSnapshot] = useState<AirQualitySnapshot | null>(null);
   const [timeline, setTimeline] = useState<WeatherTimeline | null>(null);
-  const [profile, setProfile] = useState<HouseholdProfile>(
-    initialSaved.profile ?? DEFAULT_HOUSEHOLD_PROFILE,
-  );
-  const [adoptedActionIds, setAdoptedActionIds] = useState<string[]>(
-    initialSaved.adoptedActionIds ?? [
-      'range_hood_lid_protocol',
-      'timed_afternoon_purge',
-    ],
-  );
+  const [profile, setProfile] = useState(DEFAULT_HOUSEHOLD_PROFILE);
+  const [adoptedActionIds] = useState<string[]>([]);
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState(true);
   const [detectingLocation, setDetectingLocation] = useState(false);
@@ -247,10 +165,6 @@ export const App: React.FC = () => {
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<
-    null | 'reset_profile' | 'clear_actions'
-  >(null);
   const [skyMode, setSkyMode] = useState<SkyMode>(
     initialSaved.skyMode ?? 'auto',
   );
@@ -683,39 +597,8 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [snapshot, syncPlan]);
 
-  // Optimistic habit toggles & bulk actions
-  const handleToggleAction = useCallback(
-    (id: string) => {
-      setAdoptedActionIds((prev) => {
-        const removing = prev.includes(id);
-        showToast(removing ? 'Removed from your plan' : 'Added to your clean-air plan');
-        return removing ? prev.filter((item) => item !== id) : [...prev, id];
-      });
-    },
-    [showToast],
-  );
-
-  const handleBulkAdd = useCallback(
-    (ids: string[]) => {
-      setAdoptedActionIds((prev) => Array.from(new Set([...prev, ...ids])));
-      showToast(`Committed ${ids.length} choices to your plan`);
-    },
-    [showToast],
-  );
-
-  const handleBulkRemove = useCallback(
-    (ids: string[]) => {
-      const rm = new Set(ids);
-      setAdoptedActionIds((prev) => prev.filter((id) => !rm.has(id)));
-      showToast(`Removed ${ids.length} choices from your plan`);
-    },
-    [showToast],
-  );
-
   const effectiveAudit = localComputed?.audit ?? plan?.audit;
   const effectiveLedger = localComputed?.ledger ?? plan?.ledger;
-  const effectiveRecs =
-    localComputed?.recommendations ?? plan?.recommendations ?? [];
 
   const activityVerdicts = useMemo(() => {
     if (!snapshot || !effectiveAudit) return [];
@@ -725,11 +608,6 @@ export const App: React.FC = () => {
       effectiveAudit.effectiveIndoorPm25,
     );
   }, [snapshot, profile, effectiveAudit]);
-
-  const protectionTier = useMemo(
-    () => computeProtectionTier(adoptedActionIds.length, profile),
-    [adoptedActionIds.length, profile],
-  );
 
   // Initial deep-route scroll once main sections render
   useEffect(() => {
@@ -756,10 +634,7 @@ export const App: React.FC = () => {
       'outlook',
       'metrics',
       'air',
-      'indoor',
       'briefing',
-      'actions',
-      'community',
     ];
 
     const onScroll = () => {
@@ -768,7 +643,7 @@ export const App: React.FC = () => {
       const nearBottom =
         window.innerHeight + window.scrollY >=
         document.documentElement.scrollHeight - 36;
-      let detected: WorkspaceTab = nearBottom ? 'community' : 'overview';
+      let detected: WorkspaceTab = nearBottom ? 'briefing' : 'overview';
 
       if (!nearBottom) {
         for (const tab of sectionOrder) {
@@ -797,7 +672,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('scroll', onScroll);
   }, [notFoundPath, snapshot]);
 
-  // Global keyboard shortcuts (Ctrl+K, ?, 1-6, G, R)
+  // Global keyboard shortcuts (Ctrl+K, ?, 1-5, G, R)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -808,7 +683,7 @@ export const App: React.FC = () => {
 
       const tag = (e.target as HTMLElement | null)?.tagName ?? '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (paletteOpen || onboardingOpen || confirmAction) return;
+      if (paletteOpen) return;
 
       if (e.key === '?') {
         e.preventDefault();
@@ -817,10 +692,7 @@ export const App: React.FC = () => {
       else if (e.key === '2') navigateTab('outlook');
       else if (e.key === '3') navigateTab('metrics');
       else if (e.key === '4') navigateTab('air');
-      else if (e.key === '5') navigateTab('indoor');
-      else if (e.key === '6') navigateTab('briefing');
-      else if (e.key === '7') navigateTab('actions');
-      else if (e.key === '8') navigateTab('community');
+      else if (e.key === '5') navigateTab('briefing');
       else if (e.key.toLowerCase() === 'g') throttledGps();
       else if (e.key.toLowerCase() === 'r') throttledRefresh();
     };
@@ -828,8 +700,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     paletteOpen,
-    onboardingOpen,
-    confirmAction,
     navigateTab,
     throttledGps,
     throttledRefresh,
@@ -866,32 +736,11 @@ export const App: React.FC = () => {
         run: () => navigateTab('air'),
       },
       {
-        id: 'nav-indoor',
-        category: 'Tab',
-        label: 'Go to Home Air Lab',
-        shortcut: '5',
-        run: () => navigateTab('indoor'),
-      },
-      {
         id: 'nav-briefing',
         category: 'Tab',
         label: 'Go to AI Plan & Guide',
-        shortcut: '6',
+        shortcut: '5',
         run: () => navigateTab('briefing'),
-      },
-      {
-        id: 'nav-actions',
-        category: 'Tab',
-        label: 'Go to Habits & Swaps',
-        shortcut: '7',
-        run: () => navigateTab('actions'),
-      },
-      {
-        id: 'nav-community',
-        category: 'Tab',
-        label: 'Go to Home, Block & Invite',
-        shortcut: '8',
-        run: () => navigateTab('community'),
       },
       {
         id: 'act-gps',
@@ -906,18 +755,6 @@ export const App: React.FC = () => {
         label: 'Refresh Telemetry & Timeline',
         shortcut: 'R',
         run: () => throttledRefresh(),
-      },
-      {
-        id: 'act-onboard',
-        category: 'Action',
-        label: 'Open 30-Second Family Setup Wizard',
-        run: () => setOnboardingOpen(true),
-      },
-      {
-        id: 'act-top3',
-        category: 'Action',
-        label: 'Adopt Top 3 Recommended Habits',
-        run: () => handleBulkAdd(effectiveRecs.slice(0, 3).map((r) => r.id)),
       },
       {
         id: 'sky-auto',
@@ -951,7 +788,7 @@ export const App: React.FC = () => {
       },
       ...presets.map((p) => ({
         id: `city-${p.name}`,
-        category: 'City',
+        category: 'City' as const,
         label: `Switch to ${p.name}, ${p.admin1 ?? 'India'}`,
         run: () => {
           setGeoStatusNote(null);
@@ -959,14 +796,7 @@ export const App: React.FC = () => {
         },
       })),
     ],
-    [
-      navigateTab,
-      throttledGps,
-      throttledRefresh,
-      handleBulkAdd,
-      effectiveRecs,
-      presets,
-    ],
+    [navigateTab, throttledGps, throttledRefresh, presets],
   );
 
   const navItems: Array<{
@@ -980,10 +810,7 @@ export const App: React.FC = () => {
     { key: 'outlook', label: 'Multi-Day & 30d', shortLabel: 'Forecast', shortcut: '2', Icon: CalendarRange },
     { key: 'metrics', label: 'Weather Gauges', shortLabel: 'Gauges', shortcut: '3', Icon: Gauge },
     { key: 'air', label: 'Air Quality & Sun', shortLabel: 'Air & Sun', shortcut: '4', Icon: Compass },
-    { key: 'indoor', label: 'Home Air Lab', shortLabel: 'Home Lab', shortcut: '5', Icon: Fan },
-    { key: 'briefing', label: 'AI Plan & Guide', shortLabel: 'AI Plan', shortcut: '6', Icon: Sparkles },
-    { key: 'actions', label: 'Habits & Swaps', shortLabel: 'Habits', shortcut: '7', Icon: Home },
-    { key: 'community', label: 'Home & Community', shortLabel: 'Block', shortcut: '8', Icon: Users },
+    { key: 'briefing', label: 'AI Plan & Guide', shortLabel: 'AI Plan', shortcut: '5', Icon: Sparkles },
   ];
 
   const currentTempStr = snapshot
@@ -1127,25 +954,6 @@ export const App: React.FC = () => {
               </div>
             </div>
           )}
-
-          <div className="wx-glass-card p-3">
-            <div className="d-flex align-items-center gap-2 mb-2">
-              <Award size={16} className="text-pine" />
-              <span className="form-label-caps mb-0">Protection Tier</span>
-            </div>
-            <span className={`badge rounded-pill w-100 py-2 mb-2 ${protectionTier.badgeCls}`}>
-              {protectionTier.tierName}
-            </span>
-            <div className="progress mb-2" style={{ height: 6 }}>
-              <div
-                className="progress-bar bg-success"
-                style={{ width: `${protectionTier.progressPct}%` }}
-              />
-            </div>
-            <div className="small text-body-secondary" style={{ fontSize: '0.72rem' }}>
-              {protectionTier.nextHint}
-            </div>
-          </div>
         </div>
       </aside>
 
@@ -1299,7 +1107,7 @@ export const App: React.FC = () => {
                     </div>
                   </section>
 
-                  {/* SECTION 4: Air Quality Circular Gauge, Sunrise/Sunset Arc & Activity Advisories */}
+                  {/* SECTION 4: Air Quality Circular Gauge, Sunrise/Sunset Arc, 24h Smog Chart & Activity Advisories */}
                   <section id="section-air" className="wx-section-anchor d-grid gap-3">
                     <div className="mx-auto w-100" style={{ maxWidth: 820 }}>
                       <AirAndSunCards
@@ -1309,6 +1117,12 @@ export const App: React.FC = () => {
                       />
                     </div>
                     <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
+                    <InversionChart
+                      hourly={snapshot.hourly}
+                      exposureCurve={effectiveAudit.hourlyComparison}
+                      ventilationWindows={snapshot.ventilationWindows}
+                      onSelectHour={(hr) => setSelectedPreviewHour(hr)}
+                    />
                     <LungDoseAndDecisions
                       verdicts={activityVerdicts}
                       audit={effectiveAudit}
@@ -1317,25 +1131,8 @@ export const App: React.FC = () => {
                     />
                   </section>
 
-                  {/* SECTION 5: Indoor Air Lab & Thermal Inversion Curve */}
-                  <section id="section-indoor" className="wx-section-anchor d-grid gap-3">
-                    <IndoorAirLab
-                      profile={profile}
-                      audit={effectiveAudit}
-                      adoptedActionIds={adoptedActionIds}
-                      onToggleAction={handleToggleAction}
-                    />
-                    <InversionChart
-                      hourly={snapshot.hourly}
-                      exposureCurve={effectiveAudit.hourlyComparison}
-                      ventilationWindows={snapshot.ventilationWindows}
-                      onSelectHour={(hr) => setSelectedPreviewHour(hr)}
-                    />
-                  </section>
-
-                  {/* SECTION 6: AI Family Plan, Impact Summary & Interactive Chat */}
+                  {/* SECTION 5: AI Family Plan & Interactive Chat */}
                   <section id="section-briefing" className="wx-section-anchor d-grid gap-3">
-                    <ImpactLedgerBar ledger={effectiveLedger} />
                     {plan?.synthesis ? (
                       <GenAiBriefingPanel
                         snapshot={snapshot}
@@ -1353,48 +1150,6 @@ export const App: React.FC = () => {
                         <span className="placeholder col-9 rounded" />
                       </div>
                     )}
-                  </section>
-
-                  {/* SECTION 7: Habits & Swaps Catalog with Filters & Bulk Actions */}
-                  <section id="section-actions" className="wx-section-anchor">
-                    <ActionCatalogPanel
-                      recommendations={effectiveRecs}
-                      adoptedActionIds={adoptedActionIds}
-                      onToggleAction={handleToggleAction}
-                      onBulkAdd={handleBulkAdd}
-                      onBulkRemove={handleBulkRemove}
-                      onRequestClearAll={() => setConfirmAction('clear_actions')}
-                    />
-                  </section>
-
-                  {/* SECTION 8: Household Profile, Community Bulletin & Invite Neighbors */}
-                  <section id="section-community" className="wx-section-anchor">
-                    <div className="row g-3 align-items-start">
-                      <div className="col-12 col-xl-4">
-                        <HouseholdProfileForm
-                          profile={profile}
-                          onChange={setProfile}
-                          onRequestReset={() => setConfirmAction('reset_profile')}
-                        />
-                      </div>
-                      <div className="col-12 col-xl-8 d-grid gap-3">
-                        {plan?.synthesis ? (
-                          <CommunityBulletin
-                            snapshot={snapshot}
-                            audit={effectiveAudit}
-                            ledger={effectiveLedger}
-                            synthesis={plan.synthesis}
-                          />
-                        ) : (
-                          <SkeletonDashboard cityName={location.name} />
-                        )}
-                        <ReferralPartnerPanel
-                          location={snapshot.location}
-                          ledger={effectiveLedger}
-                          profile={profile}
-                        />
-                      </div>
-                    </div>
                   </section>
                 </div>
               )}
@@ -1477,10 +1232,10 @@ export const App: React.FC = () => {
           showToast(`Multi-day view set to ${m}`);
         }}
         onDetectGps={() => throttledGps()}
-        onOpenAdvisorWorkspace={() => navigateTab('indoor')}
+        onOpenAdvisorWorkspace={() => navigateTab('briefing')}
       />
 
-      {/* Modals: Command Palette, Keyboard Shortcuts, Onboarding Wizard, Destructive Confirm */}
+      {/* Modals: Command Palette, Keyboard Shortcuts */}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -1490,70 +1245,6 @@ export const App: React.FC = () => {
       <ShortcutsModal
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
-      />
-
-      <OnboardingModal
-        open={onboardingOpen}
-        presets={presets}
-        currentLocation={location}
-        profile={profile}
-        onComplete={(nextLoc, nextProfile) => {
-          setLocation(nextLoc);
-          setProfile(nextProfile);
-          setOnboardingOpen(false);
-          try {
-            const cur = loadSavedState();
-            localStorage.setItem(
-              STORAGE_KEY,
-              JSON.stringify({ ...cur, onboardingDone: true }),
-            );
-          } catch {
-            // Ignore
-          }
-          showToast(`Profile tailored for ${nextLoc.name}`);
-        }}
-        onDismiss={() => {
-          setOnboardingOpen(false);
-          try {
-            const cur = loadSavedState();
-            localStorage.setItem(
-              STORAGE_KEY,
-              JSON.stringify({ ...cur, onboardingDone: true }),
-            );
-          } catch {
-            // Ignore
-          }
-        }}
-      />
-
-      <ConfirmModal
-        open={confirmAction !== null}
-        title={
-          confirmAction === 'reset_profile'
-            ? 'Reset Household Profile?'
-            : 'Clear All Active Clean-Air Choices?'
-        }
-        description={
-          confirmAction === 'reset_profile'
-            ? 'This will restore your home seal, cooking fuel, commute, and room settings back to default values.'
-            : `This will remove all ${adoptedActionIds.length} active habits and indoor hacks from your clean-air plan.`
-        }
-        confirmLabel={
-          confirmAction === 'reset_profile'
-            ? 'Yes, Reset Profile'
-            : 'Yes, Clear All'
-        }
-        onCancel={() => setConfirmAction(null)}
-        onConfirm={() => {
-          if (confirmAction === 'reset_profile') {
-            setProfile(DEFAULT_HOUSEHOLD_PROFILE);
-            showToast('Household profile reset to defaults');
-          } else if (confirmAction === 'clear_actions') {
-            setAdoptedActionIds([]);
-            showToast('Cleared all active choices');
-          }
-          setConfirmAction(null);
-        }}
       />
       </div>
     </div>

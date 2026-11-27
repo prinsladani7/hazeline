@@ -14,7 +14,7 @@ import { formatLocalSlotIst } from '../utils/timeFormat';
 interface AirAndSunCardsProps {
   snapshot: AirQualitySnapshot;
   audit: ExposureAudit;
-  onOpenAdvisorTab: (tab: 'indoor' | 'actions' | 'outlook' | 'briefing') => void;
+  onOpenAdvisorTab: (tab: 'overview' | 'outlook' | 'metrics' | 'air' | 'briefing') => void;
 }
 
 function getAqiSeverityLabel(pm25: number): string {
@@ -84,16 +84,16 @@ export const AirAndSunCards: React.FC<AirAndSunCardsProps> = ({
       onClick: () => onOpenAdvisorTab('outlook'),
     },
     {
-      title: 'Indoor air lab',
+      title: 'Indoor air safety',
       value: purifierRating,
       Icon: Fan,
-      onClick: () => onOpenAdvisorTab('indoor'),
+      onClick: () => onOpenAdvisorTab('briefing'),
     },
     {
       title: 'Mask & commute',
       value: maskRating,
       Icon: ShieldCheck,
-      onClick: () => onOpenAdvisorTab('actions'),
+      onClick: () => onOpenAdvisorTab('briefing'),
     },
     {
       title: 'Cold risk',

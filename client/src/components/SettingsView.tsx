@@ -85,7 +85,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
               className="btn btn-link text-white text-decoration-none w-100 d-flex justify-content-between align-items-center px-4 py-3"
             >
-              <span>Home Air Lab, AI Plan &amp; 30-Day History</span>
+              <span>AI Safety Plan &amp; 30-Day History</span>
               <ChevronRight size={17} className="text-white-50" />
             </button>
           </div>

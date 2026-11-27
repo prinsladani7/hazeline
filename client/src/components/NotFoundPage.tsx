@@ -4,7 +4,7 @@ import { Compass, Home, CalendarRange, Sparkles } from 'lucide-react';
 interface NotFoundPageProps {
   pathname: string;
   onNavigateHome: () => void;
-  onNavigateTab: (tab: 'briefing' | 'outlook' | 'actions') => void;
+  onNavigateTab: (tab: 'outlook' | 'briefing') => void;
 }
 
 export const NotFoundPage: React.FC<NotFoundPageProps> = ({
@@ -43,9 +43,9 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
           <button
             type="button"
             className="btn btn-outline-pine d-inline-flex align-items-center gap-2"
-            onClick={() => onNavigateTab('actions')}
+            onClick={() => onNavigateTab('briefing')}
           >
-            <Sparkles size={15} /> Habits &amp; Swaps
+            <Sparkles size={15} /> AI Plan &amp; Guide
           </button>
         </div>
       </div>
