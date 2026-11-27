@@ -230,8 +230,8 @@ export const InversionChart: React.FC<InversionChartProps> = ({
               y1={padT}
               x2={xAt(activeIdx)}
               y2={padT + plotH}
-              stroke="#181a1d"
-              strokeOpacity={0.25}
+              stroke="currentColor"
+              strokeOpacity={0.35}
               strokeDasharray="2 2"
             />
             <circle

@@ -54,7 +54,13 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { CommandPalette, ShortcutsModal, type CommandItem } from './components/CommandPalette';
 import { OnboardingModal } from './components/OnboardingModal';
 import { ReferralPartnerPanel } from './components/ReferralPartnerPanel';
+import { SkyHeroBanner } from './components/SkyHeroBanner';
 import { useThrottledCallback } from './hooks/useTiming';
+import {
+  getIstClockInfo,
+  getSkyThemeDescriptor,
+  type SkyMode,
+} from './utils/skyTheme';
 
 type WorkspaceTab =
   | 'briefing'
@@ -99,6 +105,7 @@ interface SavedState {
   adoptedActionIds?: string[];
   location?: LocationTarget;
   onboardingDone?: boolean;
+  skyMode?: SkyMode;
 }
 
 function loadSavedState(): SavedState {
@@ -212,6 +219,10 @@ export const App: React.FC = () => {
   const [confirmAction, setConfirmAction] = useState<
     null | 'reset_profile' | 'clear_actions'
   >(null);
+  const [skyMode, setSkyMode] = useState<SkyMode>(
+    initialSaved.skyMode ?? 'auto',
+  );
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const cityReqIdRef = useRef(0);
@@ -251,7 +262,25 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Autosave profile, adopted actions & city to localStorage
+  // Live IST clock + dynamic time-of-day sky attribute
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const skyInfo = useMemo(
+    () => getSkyThemeDescriptor(skyMode, nowTick),
+    [skyMode, nowTick],
+  );
+  const clockInfo = useMemo(() => getIstClockInfo(nowTick), [nowTick]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.sky = skyInfo.phase;
+    }
+  }, [skyInfo.phase]);
+
+  // Autosave profile, adopted actions, sky theme & city to localStorage
   useEffect(() => {
     try {
       const existing = loadSavedState();
@@ -262,6 +291,7 @@ export const App: React.FC = () => {
           profile,
           adoptedActionIds,
           location,
+          skyMode,
         }),
       );
       const timeStr = new Date().toLocaleTimeString('en-IN', {
@@ -273,7 +303,7 @@ export const App: React.FC = () => {
     } catch {
       // Storage unavailable in private mode
     }
-  }, [profile, adoptedActionIds, location]);
+  }, [profile, adoptedActionIds, location, skyMode]);
 
   const fallbackToIpLocation = useCallback(async (reasonLabel: string) => {
     try {
@@ -622,6 +652,36 @@ export const App: React.FC = () => {
         label: 'Adopt Top 3 Recommended Habits',
         run: () => handleBulkAdd(effectiveRecs.slice(0, 3).map((r) => r.id)),
       },
+      {
+        id: 'sky-auto',
+        category: 'Action',
+        label: 'Sky Theme: Auto (Live IST Clock)',
+        run: () => setSkyMode('auto'),
+      },
+      {
+        id: 'sky-morning',
+        category: 'Action',
+        label: 'Sky Theme: Morning Dawn',
+        run: () => setSkyMode('morning'),
+      },
+      {
+        id: 'sky-afternoon',
+        category: 'Action',
+        label: 'Sky Theme: Afternoon Blue Sky',
+        run: () => setSkyMode('afternoon'),
+      },
+      {
+        id: 'sky-evening',
+        category: 'Action',
+        label: 'Sky Theme: Sunset Evening',
+        run: () => setSkyMode('evening'),
+      },
+      {
+        id: 'sky-night',
+        category: 'Action',
+        label: 'Sky Theme: Starry Winter Night',
+        run: () => setSkyMode('night'),
+      },
       ...presets.map((p) => ({
         id: `city-${p.name}`,
         category: 'City',
@@ -658,7 +718,11 @@ export const App: React.FC = () => {
   ];
 
   return (
-    <div>
+    <div className="sky-app-shell">
+      <div className="sky-atmosphere-layer" aria-hidden="true">
+        <div className="sky-stars-layer" />
+      </div>
+      <div className="sky-app-content">
       {/* Top Masthead */}
       <header className="masthead sticky-top no-print">
         <div className="container-fluid px-3 px-xl-4 py-2">
@@ -676,6 +740,12 @@ export const App: React.FC = () => {
             </div>
 
             <div className="d-flex align-items-center gap-2 flex-wrap">
+              <span
+                className="badge rounded-pill bg-sky-soft text-sky d-none d-lg-inline-flex align-items-center gap-1 py-2 px-3"
+                title="Active time-of-day sky UI"
+              >
+                {skyInfo.emoji} {skyInfo.label}
+              </span>
               {lastAutosavedLabel && (
                 <span className="badge rounded-pill bg-pine-soft text-pine d-none d-md-inline-flex align-items-center gap-1 py-2 px-3">
                   <CheckCircle2 size={12} /> {lastAutosavedLabel}
@@ -800,6 +870,22 @@ export const App: React.FC = () => {
 
           {/* Main Workspace */}
           <main className="col-12 col-lg-9 col-xl-10">
+            <SkyHeroBanner
+              skyMode={skyMode}
+              descriptor={skyInfo}
+              clockLabel={clockInfo.clockLabel}
+              location={location}
+              snapshot={snapshot}
+              onChangeMode={(mode) => {
+                setSkyMode(mode);
+                showToast(
+                  mode === 'auto'
+                    ? 'Sky UI synced to live India time (IST)'
+                    : `Previewing ${mode} sky theme`,
+                );
+              }}
+            />
+
             {notFoundPath ? (
               <NotFoundPage
                 pathname={notFoundPath}
@@ -1165,6 +1251,7 @@ export const App: React.FC = () => {
           setConfirmAction(null);
         }}
       />
+      </div>
     </div>
   );
 };
