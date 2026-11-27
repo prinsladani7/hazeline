@@ -279,10 +279,10 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
             </div>
 
             <div
-              className="d-flex align-items-end gap-1 p-3 rounded-3 bg-paper-soft border"
-              style={{ height: 185, overflowX: 'auto' }}
+              className="d-flex align-items-end gap-1 p-2 p-md-3 rounded-3 bg-paper-soft border w-100"
+              style={{ height: 185 }}
             >
-              {timeline.past30Days.map((day) => {
+              {timeline.past30Days.map((day, idx) => {
                 const pm = day.avgPm25 ?? 20;
                 const heightPct = Math.max(
                   12,
@@ -295,8 +295,8 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                     type="button"
                     onClick={() => setSelectedDayDate(day.date)}
                     title={`${day.label}: ${day.avgPm25 ?? '—'} µg/m³, ${day.tempMaxC}°C`}
-                    className="btn p-0 border-0 d-flex flex-column align-items-center justify-content-end flex-grow-1"
-                    style={{ minWidth: 14, height: '100%' }}
+                    className="btn p-0 border-0 d-flex flex-column align-items-center justify-content-end"
+                    style={{ flex: '1 1 0', minWidth: 6, height: '100%' }}
                   >
                     <div
                       style={{
@@ -306,11 +306,13 @@ export const WeatherOutlookPanel: React.FC<WeatherOutlookPanelProps> = ({
                         backgroundColor: day.color,
                         opacity: isSelected ? 1 : 0.78,
                         borderRadius: '4px 4px 0 0',
-                        outline: isSelected ? '2px solid #181a1d' : 'none',
+                        outline: isSelected ? '2px solid currentColor' : 'none',
                       }}
                     />
                     <span
-                      className="mono text-body-secondary mt-1"
+                      className={`mono text-body-secondary mt-1 ${
+                        idx % 2 === 1 ? 'd-none d-md-inline' : ''
+                      }`}
                       style={{ fontSize: '0.62rem' }}
                     >
                       {day.date.slice(8)}

@@ -286,6 +286,8 @@ export const App: React.FC = () => {
   const cityReqIdRef = useRef(0);
   const cityAbortRef = useRef<AbortController | null>(null);
   const planReqIdRef = useRef(0);
+  const programmaticScrollUntilRef = useRef(0);
+  const initialScrollDoneRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -294,18 +296,32 @@ export const App: React.FC = () => {
     }, 2600);
   }, []);
 
-  const navigateTab = useCallback((tab: WorkspaceTab) => {
-    setNotFoundPath(null);
-    setActiveTab(tab);
-    setMobileSidebarOpen(false);
-    if (typeof window !== 'undefined') {
-      const targetUrl = TAB_ROUTES[tab];
-      if (window.location.pathname !== targetUrl) {
-        window.history.pushState({}, '', targetUrl);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const scrollToSection = useCallback((tab: WorkspaceTab, smooth = true) => {
+    if (typeof document === 'undefined') return;
+    programmaticScrollUntilRef.current = Date.now() + (smooth ? 850 : 250);
+    const el = document.getElementById(`section-${tab}`);
+    if (el) {
+      el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
     }
   }, []);
+
+  const navigateTab = useCallback(
+    (tab: WorkspaceTab) => {
+      setNotFoundPath(null);
+      setActiveTab(tab);
+      setMobileSidebarOpen(false);
+      if (typeof window !== 'undefined') {
+        const targetUrl = TAB_ROUTES[tab];
+        if (window.location.pathname !== targetUrl) {
+          window.history.pushState({}, '', targetUrl);
+        }
+        requestAnimationFrame(() => scrollToSection(tab, true));
+      }
+    },
+    [scrollToSection],
+  );
 
   useEffect(() => {
     const onPopState = () => {
@@ -314,13 +330,14 @@ export const App: React.FC = () => {
       if (mapped) {
         setNotFoundPath(null);
         setActiveTab(mapped);
+        requestAnimationFrame(() => scrollToSection(mapped, true));
       } else {
         setNotFoundPath(path);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [scrollToSection]);
 
   // Live IST clock + dynamic time-of-day sky attribute
   useEffect(() => {
@@ -689,6 +706,72 @@ export const App: React.FC = () => {
     () => computeProtectionTier(adoptedActionIds.length, profile),
     [adoptedActionIds.length, profile],
   );
+
+  // Initial deep-route scroll once main sections render
+  useEffect(() => {
+    if (
+      initialScrollDoneRef.current ||
+      notFoundPath ||
+      !snapshot ||
+      !effectiveAudit ||
+      !effectiveLedger
+    ) {
+      return;
+    }
+    initialScrollDoneRef.current = true;
+    if (activeTab !== 'overview') {
+      requestAnimationFrame(() => scrollToSection(activeTab, false));
+    }
+  }, [activeTab, notFoundPath, snapshot, effectiveAudit, effectiveLedger, scrollToSection]);
+
+  // Scrollspy: automatically highlight whichever section is currently in view while scrolling
+  useEffect(() => {
+    if (notFoundPath || !snapshot) return;
+    const sectionOrder: WorkspaceTab[] = [
+      'overview',
+      'outlook',
+      'metrics',
+      'air',
+      'indoor',
+      'briefing',
+      'actions',
+      'community',
+    ];
+
+    const onScroll = () => {
+      if (Date.now() < programmaticScrollUntilRef.current) return;
+
+      const nearBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 36;
+      let detected: WorkspaceTab = nearBottom ? 'community' : 'overview';
+
+      if (!nearBottom) {
+        for (const tab of sectionOrder) {
+          const el = document.getElementById(`section-${tab}`);
+          if (!el) continue;
+          const top = el.getBoundingClientRect().top;
+          if (top <= 150) {
+            detected = tab;
+          }
+        }
+      }
+
+      setActiveTab((prev) => {
+        if (prev !== detected) {
+          const nextUrl = TAB_ROUTES[detected];
+          if (window.location.pathname !== nextUrl) {
+            window.history.replaceState({}, '', nextUrl);
+          }
+          return detected;
+        }
+        return prev;
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [notFoundPath, snapshot]);
 
   // Global keyboard shortcuts (Ctrl+K, ?, 1-6, G, R)
   useEffect(() => {
@@ -1104,152 +1187,142 @@ export const App: React.FC = () => {
               {!snapshot || !effectiveAudit || !effectiveLedger ? (
                 <SkeletonDashboard cityName={location.name} />
               ) : (
-                <div className="d-grid gap-3">
+                <div className="d-grid gap-4">
                   {/* SECTION 1: Weather Overview & Hourly Gradient Curve */}
-                  {activeTab === 'overview' && (
-                    <>
-                      <div className="mx-auto w-100" style={{ maxWidth: 740 }}>
-                        <HourlyCurveWidget
-                          snapshot={snapshot}
-                          todayForecast={todayForecast}
-                          phase={skyInfo.phase}
-                          tempUnit={tempUnit}
-                          hourlyInterval={hourlyInterval}
-                          onClickPmBadge={() => navigateTab('air')}
-                        />
-                        <SkyHeroBanner
-                          descriptor={skyInfo}
-                          atmosphere={atmosphere}
-                          clockLabel={clockInfo.clockLabel}
-                          location={location}
-                          snapshot={snapshot}
-                        />
-                      </div>
-                      <LocationBar
-                        currentLocation={location}
-                        presets={presets}
-                        onSelectLocation={(loc) => {
-                          setGeoStatusNote(null);
-                          setLocation(loc);
-                          showToast(`Switched city to ${loc.name}`);
-                        }}
-                        onRefresh={() => {
-                          if (!throttledRefresh()) {
-                            showToast('Please wait a moment before refreshing again.');
-                          }
-                        }}
-                        onDetectLocation={() => {
-                          if (!throttledGps()) {
-                            showToast('GPS detection is already cooling down.');
-                          }
-                        }}
-                        isLoading={loadingTelemetry}
-                        detectingLocation={detectingLocation}
-                        geoStatusNote={geoStatusNote}
-                        currentReadingTime={snapshot.current.time}
-                        lastUpdatedIso={snapshot.fetchedAt}
+                  <section id="section-overview" className="wx-section-anchor d-grid gap-3">
+                    <div className="mx-auto w-100" style={{ maxWidth: 760 }}>
+                      <HourlyCurveWidget
+                        snapshot={snapshot}
+                        todayForecast={todayForecast}
+                        phase={skyInfo.phase}
+                        tempUnit={tempUnit}
+                        hourlyInterval={hourlyInterval}
+                        onClickPmBadge={() => navigateTab('air')}
                       />
-                    </>
-                  )}
+                      <SkyHeroBanner
+                        descriptor={skyInfo}
+                        atmosphere={atmosphere}
+                        clockLabel={clockInfo.clockLabel}
+                        location={location}
+                        snapshot={snapshot}
+                      />
+                    </div>
+                    <LocationBar
+                      currentLocation={location}
+                      presets={presets}
+                      onSelectLocation={(loc) => {
+                        setGeoStatusNote(null);
+                        setLocation(loc);
+                        showToast(`Switched city to ${loc.name}`);
+                      }}
+                      onRefresh={() => {
+                        if (!throttledRefresh()) {
+                          showToast('Please wait a moment before refreshing again.');
+                        }
+                      }}
+                      onDetectLocation={() => {
+                        if (!throttledGps()) {
+                          showToast('GPS detection is already cooling down.');
+                        }
+                      }}
+                      isLoading={loadingTelemetry}
+                      detectingLocation={detectingLocation}
+                      geoStatusNote={geoStatusNote}
+                      currentReadingTime={snapshot.current.time}
+                      lastUpdatedIso={snapshot.fetchedAt}
+                    />
+                  </section>
 
                   {/* SECTION 2: Multi-Day List & Past 30-Day Weather Archive */}
-                  {activeTab === 'outlook' && (
-                    <>
-                      <DailyForecastCard
-                        timeline={timeline}
-                        tempUnit={tempUnit}
-                        multiDayMode={multiDayMode}
-                        onOpenFullTimeline={() => {}}
-                      />
-                      {timeline ? (
-                        <WeatherOutlookPanel timeline={timeline} dbStatus={dbStatus} />
-                      ) : timelineError ? (
-                        <div className="alert alert-warning d-flex justify-content-between align-items-center">
-                          <span>{timelineError}</span>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-dark bg-white"
-                            onClick={() => void loadCityData(location)}
-                          >
-                            Retry
-                          </button>
-                        </div>
-                      ) : (
-                        <SkeletonDashboard cityName={location.name} />
-                      )}
-                    </>
-                  )}
+                  <section id="section-outlook" className="wx-section-anchor d-grid gap-3">
+                    <DailyForecastCard
+                      timeline={timeline}
+                      tempUnit={tempUnit}
+                      multiDayMode={multiDayMode}
+                      onOpenFullTimeline={() => navigateTab('outlook')}
+                    />
+                    {timeline ? (
+                      <WeatherOutlookPanel timeline={timeline} dbStatus={dbStatus} />
+                    ) : timelineError ? (
+                      <div className="alert alert-warning d-flex justify-content-between align-items-center">
+                        <span>{timelineError}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-dark bg-white"
+                          onClick={() => void loadCityData(location)}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : (
+                      <SkeletonDashboard cityName={location.name} />
+                    )}
+                  </section>
 
                   {/* SECTION 3: Atmospheric Weather Gauges Grid */}
-                  {activeTab === 'metrics' && (
-                    <div className="mx-auto w-100" style={{ maxWidth: 780 }}>
+                  <section id="section-metrics" className="wx-section-anchor">
+                    <div className="mx-auto w-100" style={{ maxWidth: 820 }}>
                       <WeatherMetricsGrid snapshot={snapshot} tempUnit={tempUnit} />
                     </div>
-                  )}
+                  </section>
 
                   {/* SECTION 4: Air Quality Circular Gauge, Sunrise/Sunset Arc & Activity Advisories */}
-                  {activeTab === 'air' && (
-                    <>
-                      <div className="mx-auto w-100" style={{ maxWidth: 780 }}>
-                        <AirAndSunCards
-                          snapshot={snapshot}
-                          audit={effectiveAudit}
-                          onOpenAdvisorTab={(tab) => navigateTab(tab)}
-                        />
-                      </div>
-                      <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
-                      <LungDoseAndDecisions
-                        verdicts={activityVerdicts}
+                  <section id="section-air" className="wx-section-anchor d-grid gap-3">
+                    <div className="mx-auto w-100" style={{ maxWidth: 820 }}>
+                      <AirAndSunCards
+                        snapshot={snapshot}
                         audit={effectiveAudit}
-                        profile={profile}
-                        onChangeProfile={setProfile}
+                        onOpenAdvisorTab={(tab) => navigateTab(tab)}
                       />
-                    </>
-                  )}
+                    </div>
+                    <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
+                    <LungDoseAndDecisions
+                      verdicts={activityVerdicts}
+                      audit={effectiveAudit}
+                      profile={profile}
+                      onChangeProfile={setProfile}
+                    />
+                  </section>
 
                   {/* SECTION 5: Indoor Air Lab & Thermal Inversion Curve */}
-                  {activeTab === 'indoor' && (
-                    <>
-                      <IndoorAirLab
-                        profile={profile}
-                        audit={effectiveAudit}
-                        adoptedActionIds={adoptedActionIds}
-                        onToggleAction={handleToggleAction}
-                      />
-                      <InversionChart
-                        hourly={snapshot.hourly}
-                        exposureCurve={effectiveAudit.hourlyComparison}
-                        ventilationWindows={snapshot.ventilationWindows}
-                      />
-                    </>
-                  )}
+                  <section id="section-indoor" className="wx-section-anchor d-grid gap-3">
+                    <IndoorAirLab
+                      profile={profile}
+                      audit={effectiveAudit}
+                      adoptedActionIds={adoptedActionIds}
+                      onToggleAction={handleToggleAction}
+                    />
+                    <InversionChart
+                      hourly={snapshot.hourly}
+                      exposureCurve={effectiveAudit.hourlyComparison}
+                      ventilationWindows={snapshot.ventilationWindows}
+                    />
+                  </section>
 
                   {/* SECTION 6: AI Family Plan, Impact Summary & Interactive Chat */}
-                  {activeTab === 'briefing' && (
-                    <>
-                      <ImpactLedgerBar ledger={effectiveLedger} />
-                      {plan?.synthesis ? (
-                        <GenAiBriefingPanel
-                          snapshot={snapshot}
-                          profile={profile}
-                          adoptedActionIds={adoptedActionIds}
-                          synthesis={plan.synthesis}
-                          sessionGeminiKey={sessionGeminiKey}
-                          onSessionKeyChange={setSessionGeminiKey}
-                          serverKeyConfigured={serverKeyConfigured}
-                        />
-                      ) : (
-                        <div className="card p-4 placeholder-glow">
-                          <span className="placeholder col-5 mb-2 rounded" />
-                          <span className="placeholder col-12 mb-2 rounded" />
-                          <span className="placeholder col-9 rounded" />
-                        </div>
-                      )}
-                    </>
-                  )}
+                  <section id="section-briefing" className="wx-section-anchor d-grid gap-3">
+                    <ImpactLedgerBar ledger={effectiveLedger} />
+                    {plan?.synthesis ? (
+                      <GenAiBriefingPanel
+                        snapshot={snapshot}
+                        profile={profile}
+                        adoptedActionIds={adoptedActionIds}
+                        synthesis={plan.synthesis}
+                        sessionGeminiKey={sessionGeminiKey}
+                        onSessionKeyChange={setSessionGeminiKey}
+                        serverKeyConfigured={serverKeyConfigured}
+                      />
+                    ) : (
+                      <div className="card p-4 placeholder-glow">
+                        <span className="placeholder col-5 mb-2 rounded" />
+                        <span className="placeholder col-12 mb-2 rounded" />
+                        <span className="placeholder col-9 rounded" />
+                      </div>
+                    )}
+                  </section>
 
                   {/* SECTION 7: Habits & Swaps Catalog with Filters & Bulk Actions */}
-                  {activeTab === 'actions' && (
+                  <section id="section-actions" className="wx-section-anchor">
                     <ActionCatalogPanel
                       recommendations={effectiveRecs}
                       adoptedActionIds={adoptedActionIds}
@@ -1258,10 +1331,10 @@ export const App: React.FC = () => {
                       onBulkRemove={handleBulkRemove}
                       onRequestClearAll={() => setConfirmAction('clear_actions')}
                     />
-                  )}
+                  </section>
 
                   {/* SECTION 8: Household Profile, Community Bulletin & Invite Neighbors */}
-                  {activeTab === 'community' && (
+                  <section id="section-community" className="wx-section-anchor">
                     <div className="row g-3 align-items-start">
                       <div className="col-12 col-xl-4">
                         <HouseholdProfileForm
@@ -1288,7 +1361,7 @@ export const App: React.FC = () => {
                         />
                       </div>
                     </div>
-                  )}
+                  </section>
                 </div>
               )}
             </>

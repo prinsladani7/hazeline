@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Cloud, CloudFog, CloudRain, Moon, Sun, Wind } from 'lucide-react';
 import type { AirQualitySnapshot, DailyWeatherPoint, HourlyPoint } from '@shared/types';
 import { formatTemp, type TimeOfDayPhase } from '../utils/skyTheme';
+import { useElementWidth } from '../hooks/useTiming';
 
 interface HourlyCurveWidgetProps {
   snapshot: AirQualitySnapshot;
@@ -68,16 +69,20 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
   onClickPmBadge,
 }) => {
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [chartWrapRef, measuredWidth] = useElementWidth<HTMLDivElement>(680);
+
+  const isCompactViewport = measuredWidth < 460;
 
   const curveSlots = useMemo(() => {
     const step = hourlyInterval === '3h' ? 3 : 1;
+    const maxSlots = isCompactViewport ? 6 : 8;
     const picked: HourlyPoint[] = [];
-    for (let i = 0; i < snapshot.hourly.length && picked.length < 8; i += step) {
+    for (let i = 0; i < snapshot.hourly.length && picked.length < maxSlots; i += step) {
       const pt = snapshot.hourly[i];
       if (pt) picked.push(pt);
     }
-    return picked.length > 0 ? picked : snapshot.hourly.slice(0, 8);
-  }, [snapshot.hourly, hourlyInterval]);
+    return picked.length > 0 ? picked : snapshot.hourly.slice(0, maxSlots);
+  }, [snapshot.hourly, hourlyInterval, isCompactViewport]);
 
   const activeSlot = curveSlots[selectedIdx] ?? snapshot.current;
   const currentTemp = formatTemp(snapshot.current.temperatureC, tempUnit);
@@ -96,12 +101,12 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
   const unitLabel = tempUnit === 'F' ? '°F' : '°c';
   const conditionText = getConditionText(snapshot.current, phase, todayForecast);
 
-  // Build SVG coordinate path across curveSlots
-  const svgW = 680;
-  const svgH = 128;
-  const padX = 46;
-  const padTop = 34;
-  const padBottom = 22;
+  // Build responsive fluid SVG coordinates sized directly to container width
+  const svgW = Math.max(280, measuredWidth);
+  const svgH = isCompactViewport ? 112 : 128;
+  const padX = Math.max(24, Math.round(svgW * (isCompactViewport ? 0.08 : 0.068)));
+  const padTop = 32;
+  const padBottom = 20;
 
   const temps = curveSlots.map((s) => formatTemp(s.temperatureC, tempUnit));
   const tMin = Math.min(...temps) - 2;
@@ -189,17 +194,16 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
         </div>
       </div>
 
-      {/* Interactive Temperature Gradient Curve + Hourly Strip */}
+      {/* Interactive Responsive Temperature Gradient Curve + Hourly Strip */}
       <div className="wx-glass-card p-3 p-md-4">
-        <div className="position-relative" style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: 520 }}>
-            <svg
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              className="w-100"
-              style={{ height: 122, display: 'block' }}
-              role="img"
-              aria-label="24-hour temperature forecast curve"
-            >
+        <div ref={chartWrapRef} className="position-relative w-100">
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            className="w-100"
+            style={{ height: 'auto', display: 'block' }}
+            role="img"
+            aria-label="24-hour temperature forecast curve"
+          >
               <defs>
                 <linearGradient id="wxCurveGrad" x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stopColor="#fbbf24" />
@@ -305,14 +309,16 @@ export const HourlyCurveWidget: React.FC<HourlyCurveWidgetProps> = ({
                     style={{ color: 'inherit' }}
                   >
                     {renderSlotIcon(pt.slot, pt.hrNum)}
-                    <span className="mono" style={{ fontSize: '0.78rem' }}>
+                    <span
+                      className="mono"
+                      style={{ fontSize: isCompactViewport ? '0.68rem' : '0.78rem' }}
+                    >
                       {pt.label}
                     </span>
                   </button>
                 );
               })}
             </div>
-          </div>
         </div>
 
         <div className="d-none">

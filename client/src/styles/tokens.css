@@ -653,6 +653,10 @@ h3,
   background: var(--accent-pine-soft);
 }
 
+.wx-section-anchor {
+  scroll-margin-top: calc(var(--header-h) + 1.15rem);
+}
+
 @media (max-width: 991.98px) {
   .sticky-sidebar { position: static; }
 }
@@ -867,6 +871,10 @@ h3,
   z-index: 1015;
   background: rgba(2, 6, 23, 0.55);
   backdrop-filter: blur(4px);
+}
+
+.wx-section-anchor {
+  scroll-margin-top: calc(var(--header-h) + 1.15rem);
 }
 
 @media (max-width: 991.98px) {

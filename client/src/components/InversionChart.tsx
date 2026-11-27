@@ -3,6 +3,7 @@ import { Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import type { HourlyExposurePoint, HourlyPoint, VentilationWindow } from '@shared/types';
 import { classifyPm25 } from '@shared/aqi';
 import { formatHourAndDay, formatLocalSlotIst } from '../utils/timeFormat';
+import { useElementWidth } from '../hooks/useTiming';
 import { DataTable, type DataTableColumn } from './DataTable';
 
 interface InversionChartProps {
@@ -28,6 +29,7 @@ export const InversionChart: React.FC<InversionChartProps> = ({
   const data = hourly.slice(0, 24);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [showAllHours, setShowAllHours] = useState<boolean>(true);
+  const [chartWrapRef, measuredWidth] = useElementWidth<HTMLDivElement>(760);
 
   if (data.length === 0) return null;
 
@@ -35,14 +37,16 @@ export const InversionChart: React.FC<InversionChartProps> = ({
   const activeHour = data[activeIdx]!;
   const activeIndoor = exposureCurve[activeIdx]?.mitigatedIndoorPm25 ?? activeHour.pm25;
 
-  const width = 760;
-  const height = 250;
-  const padL = 44;
-  const padR = 48;
+  const width = Math.max(290, measuredWidth);
+  const isNarrow = width < 480;
+  const height = isNarrow ? 210 : 250;
+  const padL = isNarrow ? 34 : 44;
+  const padR = isNarrow ? 38 : 48;
   const padT = 20;
   const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
+  const xTickStep = width < 440 ? 6 : width < 620 ? 4 : 3;
 
   const maxPm = Math.max(
     45,
@@ -112,10 +116,10 @@ export const InversionChart: React.FC<InversionChartProps> = ({
           </div>
         </div>
 
-        <div className="table-responsive">
+        <div ref={chartWrapRef} className="w-100">
           <svg
             viewBox={`0 0 ${width} ${height}`}
-            style={{ width: '100%', minWidth: 500, height: 'auto', display: 'block' }}
+            style={{ width: '100%', height: 'auto', display: 'block' }}
             role="img"
             aria-label="24-hour PM2.5 and thermal inversion boundary layer chart"
           >
@@ -269,7 +273,7 @@ export const InversionChart: React.FC<InversionChartProps> = ({
             })}
 
             {data.map((d, i) => {
-              if (i % 3 !== 0 && i !== data.length - 1) return null;
+              if (i % xTickStep !== 0 && i !== data.length - 1) return null;
               return (
                 <text
                   key={d.time}

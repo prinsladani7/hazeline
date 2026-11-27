@@ -42,3 +42,40 @@ export function useThrottledCallback<Args extends unknown[]>(
   return [throttled, coolingDown];
 }
 
+/**
+ * Observes a container element's width smoothly using ResizeObserver for fluid responsive SVG charts.
+ */
+export function useElementWidth<T extends HTMLElement>(fallbackWidth = 680): [
+  React.RefObject<T | null>,
+  number,
+] {
+  const ref = useRef<T | null>(null);
+  const [width, setWidth] = useState<number>(fallbackWidth);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      if (next > 0) setWidth(next);
+    };
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.round(entry.contentRect.width);
+        if (w > 0) setWidth(w);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return [ref, width];
+}
+
