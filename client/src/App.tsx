@@ -1,20 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SlidersHorizontal,
   Wind,
   Compass,
   Fan,
   Sparkles,
   Users,
   CalendarRange,
-  Share2,
   Keyboard,
   Award,
   CheckCircle2,
   ListPlus,
   MoreVertical,
-  ArrowLeft,
-  ShieldCheck,
+  Gauge,
+  CloudSun,
+  Menu,
+  X,
+  Home,
 } from 'lucide-react';
 import type {
   AirQualitySnapshot,
@@ -67,36 +68,45 @@ import { SettingsView } from './components/SettingsView';
 import { useThrottledCallback } from './hooks/useTiming';
 import {
   computeSkyAtmosphere,
+  formatTemp,
   getIstClockInfo,
   getSkyThemeDescriptor,
   type SkyMode,
 } from './utils/skyTheme';
 
 type WorkspaceTab =
-  | 'briefing'
+  | 'overview'
   | 'outlook'
+  | 'metrics'
+  | 'air'
   | 'indoor'
+  | 'briefing'
   | 'actions'
-  | 'community'
-  | 'invite';
+  | 'community';
 
 const TAB_ROUTES: Record<WorkspaceTab, string> = {
-  briefing: '/',
+  overview: '/',
   outlook: '/outlook',
+  metrics: '/metrics',
+  air: '/air',
   indoor: '/indoor',
+  briefing: '/ai',
   actions: '/actions',
   community: '/community',
-  invite: '/invite',
 };
 
 const ROUTE_TO_TAB: Record<string, WorkspaceTab> = {
-  '/': 'briefing',
-  '/guide': 'briefing',
+  '/': 'overview',
+  '/weather': 'overview',
   '/outlook': 'outlook',
+  '/metrics': 'metrics',
+  '/air': 'air',
   '/indoor': 'indoor',
+  '/ai': 'briefing',
+  '/guide': 'briefing',
   '/actions': 'actions',
   '/community': 'community',
-  '/invite': 'invite',
+  '/invite': 'community',
 };
 
 const STORAGE_KEY = 'hazeline_india_state_v1';
@@ -196,7 +206,7 @@ export const App: React.FC = () => {
   const initialTab = ROUTE_TO_TAB[initialPath] ?? null;
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(
-    initialTab ?? 'briefing',
+    initialTab ?? 'overview',
   );
   const [notFoundPath, setNotFoundPath] = useState<string | null>(
     initialTab ? null : initialPath,
@@ -228,7 +238,7 @@ export const App: React.FC = () => {
   const [dbStatus, setDbStatus] = useState<DatabaseStatus | null>(null);
   const [serverKeyConfigured, setServerKeyConfigured] = useState(false);
   const [sessionGeminiKey, setSessionGeminiKey] = useState('');
-  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [lastAutosavedLabel, setLastAutosavedLabel] = useState<string | null>(
     null,
@@ -241,9 +251,6 @@ export const App: React.FC = () => {
   >(null);
   const [skyMode, setSkyMode] = useState<SkyMode>(
     initialSaved.skyMode ?? 'auto',
-  );
-  const [viewMode, setViewMode] = useState<'weather' | 'advisor'>(
-    initialTab && initialTab !== 'briefing' ? 'advisor' : 'weather',
   );
   const [cityManagerOpen, setCityManagerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -290,11 +297,13 @@ export const App: React.FC = () => {
   const navigateTab = useCallback((tab: WorkspaceTab) => {
     setNotFoundPath(null);
     setActiveTab(tab);
+    setMobileSidebarOpen(false);
     if (typeof window !== 'undefined') {
       const targetUrl = TAB_ROUTES[tab];
       if (window.location.pathname !== targetUrl) {
         window.history.pushState({}, '', targetUrl);
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, []);
 
@@ -697,12 +706,14 @@ export const App: React.FC = () => {
       if (e.key === '?') {
         e.preventDefault();
         setShortcutsOpen((v) => !v);
-      } else if (e.key === '1') navigateTab('briefing');
+      } else if (e.key === '1') navigateTab('overview');
       else if (e.key === '2') navigateTab('outlook');
-      else if (e.key === '3') navigateTab('indoor');
-      else if (e.key === '4') navigateTab('actions');
-      else if (e.key === '5') navigateTab('community');
-      else if (e.key === '6') navigateTab('invite');
+      else if (e.key === '3') navigateTab('metrics');
+      else if (e.key === '4') navigateTab('air');
+      else if (e.key === '5') navigateTab('indoor');
+      else if (e.key === '6') navigateTab('briefing');
+      else if (e.key === '7') navigateTab('actions');
+      else if (e.key === '8') navigateTab('community');
       else if (e.key.toLowerCase() === 'g') throttledGps();
       else if (e.key.toLowerCase() === 'r') throttledRefresh();
     };
@@ -720,46 +731,60 @@ export const App: React.FC = () => {
   const commandItems: CommandItem[] = useMemo(
     () => [
       {
-        id: 'nav-briefing',
+        id: 'nav-overview',
         category: 'Tab',
-        label: 'Go to Daily Guide & AI',
+        label: 'Go to Weather & Hourly Curve',
         shortcut: '1',
-        run: () => navigateTab('briefing'),
+        run: () => navigateTab('overview'),
       },
       {
         id: 'nav-outlook',
         category: 'Tab',
-        label: 'Go to Past & Next Week Forecast',
+        label: 'Go to Multi-Day & 30-Day Forecast',
         shortcut: '2',
         run: () => navigateTab('outlook'),
+      },
+      {
+        id: 'nav-metrics',
+        category: 'Tab',
+        label: 'Go to Atmospheric Gauges',
+        shortcut: '3',
+        run: () => navigateTab('metrics'),
+      },
+      {
+        id: 'nav-air',
+        category: 'Tab',
+        label: 'Go to Air Quality & Sun',
+        shortcut: '4',
+        run: () => navigateTab('air'),
       },
       {
         id: 'nav-indoor',
         category: 'Tab',
         label: 'Go to Home Air Lab',
-        shortcut: '3',
+        shortcut: '5',
         run: () => navigateTab('indoor'),
+      },
+      {
+        id: 'nav-briefing',
+        category: 'Tab',
+        label: 'Go to AI Plan & Guide',
+        shortcut: '6',
+        run: () => navigateTab('briefing'),
       },
       {
         id: 'nav-actions',
         category: 'Tab',
         label: 'Go to Habits & Swaps',
-        shortcut: '4',
+        shortcut: '7',
         run: () => navigateTab('actions'),
       },
       {
         id: 'nav-community',
         category: 'Tab',
-        label: 'Go to Printable Block Sheet',
-        shortcut: '5',
+        label: 'Go to Home, Block & Invite',
+        shortcut: '8',
         run: () => navigateTab('community'),
-      },
-      {
-        id: 'nav-invite',
-        category: 'Tab',
-        label: 'Go to Invite Neighbors & Clean Gear',
-        shortcut: '6',
-        run: () => navigateTab('invite'),
       },
       {
         id: 'act-gps',
@@ -844,62 +869,59 @@ export const App: React.FC = () => {
     shortcut: string;
     Icon: React.ComponentType<{ size?: number }>;
   }> = [
-    { key: 'briefing', label: 'Daily Guide & AI', shortLabel: 'Guide', shortcut: '1', Icon: Compass },
-    { key: 'outlook', label: 'Past & Next Week', shortLabel: 'Forecast', shortcut: '2', Icon: CalendarRange },
-    { key: 'indoor', label: 'Home Air Lab', shortLabel: 'Home Lab', shortcut: '3', Icon: Fan },
-    { key: 'actions', label: 'Habits & Swaps', shortLabel: 'Habits', shortcut: '4', Icon: Sparkles },
-    { key: 'community', label: 'Block Sheet', shortLabel: 'Block', shortcut: '5', Icon: Users },
-    { key: 'invite', label: 'Invite & Gear', shortLabel: 'Invite', shortcut: '6', Icon: Share2 },
+    { key: 'overview', label: 'Weather & Curve', shortLabel: 'Weather', shortcut: '1', Icon: CloudSun },
+    { key: 'outlook', label: 'Multi-Day & 30d', shortLabel: 'Forecast', shortcut: '2', Icon: CalendarRange },
+    { key: 'metrics', label: 'Weather Gauges', shortLabel: 'Gauges', shortcut: '3', Icon: Gauge },
+    { key: 'air', label: 'Air Quality & Sun', shortLabel: 'Air & Sun', shortcut: '4', Icon: Compass },
+    { key: 'indoor', label: 'Home Air Lab', shortLabel: 'Home Lab', shortcut: '5', Icon: Fan },
+    { key: 'briefing', label: 'AI Plan & Guide', shortLabel: 'AI Plan', shortcut: '6', Icon: Sparkles },
+    { key: 'actions', label: 'Habits & Swaps', shortLabel: 'Habits', shortcut: '7', Icon: Home },
+    { key: 'community', label: 'Home & Community', shortLabel: 'Block', shortcut: '8', Icon: Users },
   ];
+
+  const currentTempStr = snapshot
+    ? `${formatTemp(snapshot.current.temperatureC, tempUnit)}${tempUnit === 'F' ? '°F' : '°C'}`
+    : '--';
 
   return (
     <div className="sky-app-shell">
       <LiveSkyCanvas atmosphere={atmosphere} />
       <div className="sky-app-content">
-      {/* Top Translucent Weather Header Bar (Screenshot-inspired) */}
-      <header className="masthead sticky-top no-print">
-        <div className="container-fluid px-3 px-xl-4 py-2">
+      {/* Fixed Top Header Bar */}
+      <header className="wx-fixed-header no-print">
+        <div className="container-fluid px-3 px-lg-4">
           <div className="d-flex align-items-center justify-content-between gap-2">
             <div className="d-flex align-items-center gap-2">
-              {viewMode === 'advisor' ? (
-                <button
-                  type="button"
-                  onClick={() => setViewMode('weather')}
-                  className="btn btn-sm wx-pill-btn py-1 px-3 d-inline-flex align-items-center gap-1"
-                >
-                  <ArrowLeft size={15} /> Weather
-                </button>
-              ) : (
-                <span className="brand-logo-box" aria-hidden="true">
-                  <Wind size={19} />
-                </span>
-              )}
+              <button
+                type="button"
+                className="btn btn-link p-1 text-reset d-lg-none"
+                onClick={() => setMobileSidebarOpen((v) => !v)}
+                aria-label={mobileSidebarOpen ? 'Close navigation' : 'Open navigation'}
+              >
+                {mobileSidebarOpen ? <X size={22} /> : <Menu size={22} />}
+              </button>
+              <span className="brand-logo-box d-none d-sm-inline-flex" aria-hidden="true">
+                <Wind size={19} />
+              </span>
               <div>
                 <div
                   className="fw-semibold d-flex align-items-center gap-2"
-                  style={{ fontSize: '1.35rem', letterSpacing: '-0.02em' }}
+                  style={{ fontSize: '1.22rem', letterSpacing: '-0.02em', lineHeight: 1.15 }}
                 >
                   <span>{location.name}</span>
+                  {snapshot && (
+                    <span className="badge rounded-pill bg-sky-soft text-sky mono d-none d-sm-inline-block" style={{ fontSize: '0.72rem' }}>
+                      {currentTempStr}
+                    </span>
+                  )}
                 </div>
-                <div className="small opacity-75" style={{ fontSize: '0.72rem' }}>
+                <div className="small opacity-75" style={{ fontSize: '0.7rem' }}>
                   {skyInfo.emoji} {skyInfo.label} · {location.admin1 ?? 'India'}
                 </div>
               </div>
             </div>
 
             <div className="d-flex align-items-center gap-1 gap-sm-2">
-              <button
-                type="button"
-                onClick={() => setViewMode((m) => (m === 'weather' ? 'advisor' : 'weather'))}
-                className="btn btn-sm wx-pill-btn py-1 px-3 d-inline-flex align-items-center gap-1"
-                title="Switch between Weather Overview and Clean-Air Advisor"
-              >
-                <ShieldCheck size={14} />
-                <span className="d-none d-sm-inline">
-                  {viewMode === 'weather' ? 'Air Lab & AI' : 'Weather Overview'}
-                </span>
-              </button>
-
               {lastAutosavedLabel && (
                 <span className="badge rounded-pill bg-pine-soft text-pine d-none d-xl-inline-flex align-items-center gap-1 py-2 px-3">
                   <CheckCircle2 size={12} /> {lastAutosavedLabel}
@@ -940,11 +962,91 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Mobile Sidebar Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          className="wx-sidebar-backdrop d-lg-none no-print"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Fixed Left Sidebar Navigation (Desktop persistent + Mobile slide drawer) */}
+      <aside
+        className={`wx-fixed-sidebar no-print ${mobileSidebarOpen ? 'open' : ''}`}
+        aria-label="Section navigation"
+      >
+        <div className="d-grid gap-3">
+          <div>
+            <div className="form-label-caps px-2 mb-2">Sections</div>
+            <div className="d-grid gap-1">
+              {navItems.map(({ key, label, shortcut, Icon }) => {
+                const active = !notFoundPath && activeTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => navigateTab(key)}
+                    className={`saas-sidebar-link justify-content-between ${
+                      active ? 'active' : ''
+                    }`}
+                  >
+                    <span className="d-inline-flex align-items-center gap-2">
+                      <Icon size={16} />
+                      <span>{label}</span>
+                    </span>
+                    <span className="mono" style={{ fontSize: '0.68rem', opacity: 0.7 }}>
+                      {shortcut}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {snapshot && (
+            <div className="wx-glass-card p-3">
+              <div className="form-label-caps mb-1">Live Air Status</div>
+              <div className="d-flex justify-content-between align-items-baseline">
+                <span className="fw-bold" style={{ color: snapshot.current.category.color }}>
+                  {snapshot.current.category.band}
+                </span>
+                <span className="mono small fw-bold">
+                  PM2.5 {Math.round(snapshot.current.pm25)}
+                </span>
+              </div>
+              <div className="small opacity-75 mt-1" style={{ fontSize: '0.73rem' }}>
+                AQI {snapshot.current.category.aqi} · {snapshot.current.windSpeedKmh} km/h wind
+              </div>
+            </div>
+          )}
+
+          <div className="wx-glass-card p-3">
+            <div className="d-flex align-items-center gap-2 mb-2">
+              <Award size={16} className="text-pine" />
+              <span className="form-label-caps mb-0">Protection Tier</span>
+            </div>
+            <span className={`badge rounded-pill w-100 py-2 mb-2 ${protectionTier.badgeCls}`}>
+              {protectionTier.tierName}
+            </span>
+            <div className="progress mb-2" style={{ height: 6 }}>
+              <div
+                className="progress-bar bg-success"
+                style={{ width: `${protectionTier.progressPct}%` }}
+              />
+            </div>
+            <div className="small text-body-secondary" style={{ fontSize: '0.72rem' }}>
+              {protectionTier.nextHint}
+            </div>
+          </div>
+        </div>
+      </aside>
+
       {/* Toast Notification */}
       {toastMsg && (
         <div
           className="position-fixed top-0 end-0 p-3 no-print"
-          style={{ zIndex: 1060, marginTop: 58 }}
+          style={{ zIndex: 1060, marginTop: 68 }}
         >
           <div className="toast show border-0 shadow-lg bg-dark text-white">
             <div className="toast-body py-2 px-3 small fw-semibold">
@@ -954,490 +1056,252 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {notFoundPath ? (
-        <div className="container py-4" style={{ maxWidth: 820 }}>
-          <NotFoundPage
-            pathname={notFoundPath}
-            onNavigateHome={() => {
-              setViewMode('weather');
-              navigateTab('briefing');
-            }}
-            onNavigateTab={(t) => {
-              setViewMode('advisor');
-              navigateTab(t);
-            }}
-          />
-        </div>
-      ) : viewMode === 'weather' ? (
-        <main className="container px-3 pb-5" style={{ maxWidth: 740 }}>
-          {errorMsg && (
-            <div
-              className="alert alert-danger mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2 fw-semibold"
-              role="alert"
-            >
-              <span>{errorMsg}</span>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-danger bg-white"
-                onClick={() => void loadCityData(location)}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {!snapshot || !effectiveAudit ? (
-            <div className="mt-3">
-              <SkeletonDashboard cityName={location.name} />
-            </div>
+      {/* Main Content Workspace offset cleanly from Fixed Header & Fixed Sidebar */}
+      <main className="wx-main-workspace">
+        <div className="container-fluid px-0" style={{ maxWidth: 1040 }}>
+          {notFoundPath ? (
+            <NotFoundPage
+              pathname={notFoundPath}
+              onNavigateHome={() => navigateTab('overview')}
+              onNavigateTab={(t) => navigateTab(t as WorkspaceTab)}
+            />
           ) : (
-            <div className="d-grid gap-3 pt-2">
-              <HourlyCurveWidget
-                snapshot={snapshot}
-                todayForecast={todayForecast}
-                phase={skyInfo.phase}
-                tempUnit={tempUnit}
-                hourlyInterval={hourlyInterval}
-                onClickPmBadge={() => {
-                  document
-                    .getElementById('wx-air-quality-card')
-                    ?.scrollIntoView({ behavior: 'smooth' });
-                }}
-              />
-
-              <DailyForecastCard
-                timeline={timeline}
-                tempUnit={tempUnit}
-                multiDayMode={multiDayMode}
-                onOpenFullTimeline={() => {
-                  setViewMode('advisor');
-                  navigateTab('outlook');
-                }}
-              />
-
-              <WeatherMetricsGrid snapshot={snapshot} tempUnit={tempUnit} />
-
-              <AirAndSunCards
-                snapshot={snapshot}
-                audit={effectiveAudit}
-                onOpenAdvisorTab={(tab) => {
-                  setViewMode('advisor');
-                  navigateTab(tab);
-                }}
-              />
-
-              <SkyHeroBanner
-                descriptor={skyInfo}
-                atmosphere={atmosphere}
-                clockLabel={clockInfo.clockLabel}
-                location={location}
-                snapshot={snapshot}
-              />
-
-              {/* Bottom Pager Dots & Source Caption matching Screenshots 3-7 */}
-              <div className="text-center py-3 no-print">
-                <div className="small opacity-50 mb-2">
-                  Open-Meteo Copernicus &amp; HazeLine Clean-Air Engine
-                </div>
-                <div className="wx-pager-dots">
+            <>
+              {errorMsg && (
+                <div
+                  className="alert alert-danger mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 fw-semibold"
+                  role="alert"
+                >
+                  <span>{errorMsg}</span>
                   <button
                     type="button"
-                    onClick={() => setViewMode('weather')}
-                    className="btn btn-link p-0 text-reset d-inline-flex align-items-center"
-                    title="Weather Overview"
-                    aria-label="Weather Overview page"
+                    className="btn btn-sm btn-outline-danger bg-white"
+                    onClick={() => void loadCityData(location)}
                   >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        backgroundColor: 'currentColor',
-                        opacity: 0.95,
-                        display: 'inline-block',
-                      }}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewMode('advisor');
-                      navigateTab('briefing');
-                    }}
-                    className="btn btn-link p-0 text-reset d-inline-flex align-items-center"
-                    title="Clean-Air Advisor & AI Workspace"
-                    aria-label="Clean-Air Advisor page"
-                  >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: '50%',
-                        backgroundColor: 'currentColor',
-                        opacity: 0.35,
-                        display: 'inline-block',
-                      }}
-                    />
+                    Retry
                   </button>
                 </div>
-              </div>
-            </div>
-          )}
-        </main>
-      ) : (
-      <div className="container-fluid px-3 px-xl-4 pb-5">
-        <div className="row g-3 g-lg-4 mt-1 align-items-start">
-          {/* Persistent SaaS Left Sidebar Navigation + Protection Tier */}
-          <aside className="col-12 col-lg-3 col-xl-2 d-none d-lg-block no-print">
-            <div className="sticky-sidebar d-grid gap-3">
-              <div className="card">
-                <div className="card-body p-2">
-                  <div className="form-label-caps px-2 pt-1 mb-2">
-                    Navigation
-                  </div>
-                  <div className="d-grid gap-1">
-                    {navItems.map(({ key, label, shortcut, Icon }) => {
-                      const active = !notFoundPath && activeTab === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => navigateTab(key)}
-                          className={`saas-sidebar-link justify-content-between ${
-                            active ? 'active' : ''
-                          }`}
-                        >
-                          <span className="d-inline-flex align-items-center gap-2">
-                            <Icon size={16} />
-                            <span>{label}</span>
-                          </span>
-                          <span
-                            className="mono"
-                            style={{ fontSize: '0.68rem', opacity: 0.7 }}
-                          >
-                            {shortcut}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+              )}
 
-              {/* Tier-Based UI Indicator */}
-              <div className="card">
-                <div className="card-body p-3">
-                  <div className="d-flex align-items-center gap-2 mb-2">
-                    <Award size={17} className="text-pine" />
-                    <span className="form-label-caps mb-0">
-                      Protection Tier
-                    </span>
-                  </div>
-                  <span
-                    className={`badge rounded-pill w-100 py-2 mb-2 ${protectionTier.badgeCls}`}
-                  >
-                    {protectionTier.tierName}
-                  </span>
-                  <div className="progress mb-2" style={{ height: 7 }}>
-                    <div
-                      className="progress-bar bg-success"
-                      style={{ width: `${protectionTier.progressPct}%` }}
-                    />
-                  </div>
-                  <div className="small text-body-secondary" style={{ fontSize: '0.74rem' }}>
-                    {protectionTier.nextHint}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </aside>
-
-          {/* Main Workspace */}
-          <main className="col-12 col-lg-9 col-xl-10">
-            {notFoundPath ? (
-              <NotFoundPage
-                pathname={notFoundPath}
-                onNavigateHome={() => navigateTab('briefing')}
-                onNavigateTab={(t) => navigateTab(t)}
-              />
-            ) : (
-              <>
-                <SkyHeroBanner
-                  descriptor={skyInfo}
-                  atmosphere={atmosphere}
-                  clockLabel={clockInfo.clockLabel}
-                  location={location}
-                  snapshot={snapshot}
-                />
-                <LocationBar
-                  currentLocation={location}
-                  presets={presets}
-                  onSelectLocation={(loc) => {
-                    setGeoStatusNote(null);
-                    setLocation(loc);
-                    showToast(`Switched city to ${loc.name}`);
-                  }}
-                  onRefresh={() => {
-                    if (!throttledRefresh()) {
-                      showToast('Please wait a moment before refreshing again.');
-                    }
-                  }}
-                  onDetectLocation={() => {
-                    if (!throttledGps()) {
-                      showToast('GPS detection is already cooling down.');
-                    }
-                  }}
-                  isLoading={loadingTelemetry}
-                  detectingLocation={detectingLocation}
-                  geoStatusNote={geoStatusNote}
-                  currentReadingTime={snapshot?.current.time}
-                  lastUpdatedIso={snapshot?.fetchedAt}
-                />
-
-                {errorMsg && (
-                  <div
-                    className="alert alert-danger mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2 fw-semibold"
-                    role="alert"
-                  >
-                    <span>{errorMsg}</span>
+              {planError && activeTab !== 'overview' && (
+                <div
+                  className="alert alert-warning mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2 small"
+                  role="status"
+                >
+                  <span>{planError}</span>
+                  {snapshot && (
                     <button
                       type="button"
-                      className="btn btn-sm btn-outline-danger bg-white"
-                      onClick={() => void loadCityData(location)}
+                      className="btn btn-sm btn-outline-dark bg-white"
+                      onClick={() => void syncPlan(snapshot)}
                     >
-                      Retry
+                      Retry Plan
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
+              )}
 
-                {planError && (
-                  <div
-                    className="alert alert-warning mt-2 d-flex justify-content-between align-items-center flex-wrap gap-2 small"
-                    role="status"
-                  >
-                    <span>{planError}</span>
-                    {snapshot && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-dark bg-white"
-                        onClick={() => void syncPlan(snapshot)}
-                      >
-                        Retry Plan
-                      </button>
-                    )}
-                  </div>
-                )}
+              {!snapshot || !effectiveAudit || !effectiveLedger ? (
+                <SkeletonDashboard cityName={location.name} />
+              ) : (
+                <div className="d-grid gap-3">
+                  {/* SECTION 1: Weather Overview & Hourly Gradient Curve */}
+                  {activeTab === 'overview' && (
+                    <>
+                      <div className="mx-auto w-100" style={{ maxWidth: 740 }}>
+                        <HourlyCurveWidget
+                          snapshot={snapshot}
+                          todayForecast={todayForecast}
+                          phase={skyInfo.phase}
+                          tempUnit={tempUnit}
+                          hourlyInterval={hourlyInterval}
+                          onClickPmBadge={() => navigateTab('air')}
+                        />
+                        <SkyHeroBanner
+                          descriptor={skyInfo}
+                          atmosphere={atmosphere}
+                          clockLabel={clockInfo.clockLabel}
+                          location={location}
+                          snapshot={snapshot}
+                        />
+                      </div>
+                      <LocationBar
+                        currentLocation={location}
+                        presets={presets}
+                        onSelectLocation={(loc) => {
+                          setGeoStatusNote(null);
+                          setLocation(loc);
+                          showToast(`Switched city to ${loc.name}`);
+                        }}
+                        onRefresh={() => {
+                          if (!throttledRefresh()) {
+                            showToast('Please wait a moment before refreshing again.');
+                          }
+                        }}
+                        onDetectLocation={() => {
+                          if (!throttledGps()) {
+                            showToast('GPS detection is already cooling down.');
+                          }
+                        }}
+                        isLoading={loadingTelemetry}
+                        detectingLocation={detectingLocation}
+                        geoStatusNote={geoStatusNote}
+                        currentReadingTime={snapshot.current.time}
+                        lastUpdatedIso={snapshot.fetchedAt}
+                      />
+                    </>
+                  )}
 
-                {!snapshot || !effectiveAudit || !effectiveLedger ? (
-                  <SkeletonDashboard cityName={location.name} />
-                ) : (
-                  <>
-                    <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
-                    <ImpactLedgerBar ledger={effectiveLedger} />
-
-                    {/* Mobile/tablet Home Profile drawer button */}
-                    <div className="d-flex d-lg-none justify-content-between align-items-center gap-2 mt-3 no-print">
-                      <span className={`badge rounded-pill ${protectionTier.badgeCls}`}>
-                        {protectionTier.tierName}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline-secondary btn-sm bg-white d-inline-flex align-items-center gap-1"
-                        onClick={() => setMobileProfileOpen((v) => !v)}
-                      >
-                        <SlidersHorizontal size={14} />
-                        {mobileProfileOpen
-                          ? 'Hide Home Profile'
-                          : 'Edit Home Profile'}
-                      </button>
-                    </div>
-
-                    <div className="row g-3 g-lg-4 mt-1 align-items-start">
-                      <div
-                        className={`col-12 col-lg-4 col-xl-3 ${
-                          mobileProfileOpen ? 'd-block' : 'd-none d-lg-block'
-                        }`}
-                      >
-                        <div className="sticky-sidebar">
-                          <HouseholdProfileForm
-                            profile={profile}
-                            onChange={setProfile}
-                            onRequestReset={() =>
-                              setConfirmAction('reset_profile')
-                            }
-                          />
+                  {/* SECTION 2: Multi-Day List & Past 30-Day Weather Archive */}
+                  {activeTab === 'outlook' && (
+                    <>
+                      <DailyForecastCard
+                        timeline={timeline}
+                        tempUnit={tempUnit}
+                        multiDayMode={multiDayMode}
+                        onOpenFullTimeline={() => {}}
+                      />
+                      {timeline ? (
+                        <WeatherOutlookPanel timeline={timeline} dbStatus={dbStatus} />
+                      ) : timelineError ? (
+                        <div className="alert alert-warning d-flex justify-content-between align-items-center">
+                          <span>{timelineError}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-dark bg-white"
+                            onClick={() => void loadCityData(location)}
+                          >
+                            Retry
+                          </button>
                         </div>
+                      ) : (
+                        <SkeletonDashboard cityName={location.name} />
+                      )}
+                    </>
+                  )}
+
+                  {/* SECTION 3: Atmospheric Weather Gauges Grid */}
+                  {activeTab === 'metrics' && (
+                    <div className="mx-auto w-100" style={{ maxWidth: 780 }}>
+                      <WeatherMetricsGrid snapshot={snapshot} tempUnit={tempUnit} />
+                    </div>
+                  )}
+
+                  {/* SECTION 4: Air Quality Circular Gauge, Sunrise/Sunset Arc & Activity Advisories */}
+                  {activeTab === 'air' && (
+                    <>
+                      <div className="mx-auto w-100" style={{ maxWidth: 780 }}>
+                        <AirAndSunCards
+                          snapshot={snapshot}
+                          audit={effectiveAudit}
+                          onOpenAdvisorTab={(tab) => navigateTab(tab)}
+                        />
                       </div>
+                      <ObservatoryHero snapshot={snapshot} audit={effectiveAudit} />
+                      <LungDoseAndDecisions
+                        verdicts={activityVerdicts}
+                        audit={effectiveAudit}
+                        profile={profile}
+                        onChangeProfile={setProfile}
+                      />
+                    </>
+                  )}
 
-                      <div className="col-12 col-lg-8 col-xl-9 d-grid gap-3">
-                        {activeTab === 'briefing' && (
-                          <>
-                            <LungDoseAndDecisions
-                              verdicts={activityVerdicts}
-                              audit={effectiveAudit}
-                              profile={profile}
-                              onChangeProfile={setProfile}
-                            />
-                            {timeline && (
-                              <div className="card">
-                                <div className="card-body p-3 p-md-4">
-                                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                    <div>
-                                      <div className="form-label-caps text-sky mb-0">
-                                        🔮 Next 7 Days Preview
-                                      </div>
-                                      <div className="fw-bold small">
-                                        {timeline.nextWeekOutlook.headline}
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      className="btn btn-outline-primary btn-sm rounded-pill"
-                                      onClick={() => navigateTab('outlook')}
-                                    >
-                                      View Past Week, Month &amp; Next Week →
-                                    </button>
-                                  </div>
-                                  <div className="row g-2">
-                                    {timeline.next7Days.slice(0, 4).map((d) => (
-                                      <div key={d.date} className="col-6 col-md-3">
-                                        <div
-                                          className="p-2 rounded-3 bg-paper-soft border text-center"
-                                          style={{
-                                            borderTop: `3px solid ${d.color}`,
-                                          }}
-                                        >
-                                          <div className="fw-bold small">
-                                            {d.isToday
-                                              ? 'Today'
-                                              : d.label.split(',')[0]}
-                                          </div>
-                                          <div className="mono small text-body-secondary">
-                                            {d.tempMaxC}°/{d.tempMinC}°C
-                                          </div>
-                                          <div
-                                            className="mono fw-bold small mt-1"
-                                            style={{ color: d.color }}
-                                          >
-                                            {d.avgPm25 !== null
-                                              ? `${d.avgPm25} µg`
-                                              : '—'}
-                                          </div>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                            <InversionChart
-                              hourly={snapshot.hourly}
-                              exposureCurve={effectiveAudit.hourlyComparison}
-                              ventilationWindows={snapshot.ventilationWindows}
-                            />
-                            {plan?.synthesis ? (
-                              <GenAiBriefingPanel
-                                snapshot={snapshot}
-                                profile={profile}
-                                adoptedActionIds={adoptedActionIds}
-                                synthesis={plan.synthesis}
-                                sessionGeminiKey={sessionGeminiKey}
-                                onSessionKeyChange={setSessionGeminiKey}
-                                serverKeyConfigured={serverKeyConfigured}
-                              />
-                            ) : (
-                              <div className="card p-4 placeholder-glow">
-                                <span className="placeholder col-5 mb-2 rounded" />
-                                <span className="placeholder col-12 mb-2 rounded" />
-                                <span className="placeholder col-9 rounded" />
-                              </div>
-                            )}
-                          </>
-                        )}
+                  {/* SECTION 5: Indoor Air Lab & Thermal Inversion Curve */}
+                  {activeTab === 'indoor' && (
+                    <>
+                      <IndoorAirLab
+                        profile={profile}
+                        audit={effectiveAudit}
+                        adoptedActionIds={adoptedActionIds}
+                        onToggleAction={handleToggleAction}
+                      />
+                      <InversionChart
+                        hourly={snapshot.hourly}
+                        exposureCurve={effectiveAudit.hourlyComparison}
+                        ventilationWindows={snapshot.ventilationWindows}
+                      />
+                    </>
+                  )}
 
-                        {activeTab === 'outlook' &&
-                          (timeline ? (
-                            <WeatherOutlookPanel
-                              timeline={timeline}
-                              dbStatus={dbStatus}
-                            />
-                          ) : timelineError ? (
-                            <div
-                              className="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2"
-                              role="alert"
-                            >
-                              <span>{timelineError}</span>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-dark bg-white"
-                                onClick={() => void loadCityData(location)}
-                              >
-                                Retry
-                              </button>
-                            </div>
-                          ) : (
-                            <SkeletonDashboard cityName={location.name} />
-                          ))}
+                  {/* SECTION 6: AI Family Plan, Impact Summary & Interactive Chat */}
+                  {activeTab === 'briefing' && (
+                    <>
+                      <ImpactLedgerBar ledger={effectiveLedger} />
+                      {plan?.synthesis ? (
+                        <GenAiBriefingPanel
+                          snapshot={snapshot}
+                          profile={profile}
+                          adoptedActionIds={adoptedActionIds}
+                          synthesis={plan.synthesis}
+                          sessionGeminiKey={sessionGeminiKey}
+                          onSessionKeyChange={setSessionGeminiKey}
+                          serverKeyConfigured={serverKeyConfigured}
+                        />
+                      ) : (
+                        <div className="card p-4 placeholder-glow">
+                          <span className="placeholder col-5 mb-2 rounded" />
+                          <span className="placeholder col-12 mb-2 rounded" />
+                          <span className="placeholder col-9 rounded" />
+                        </div>
+                      )}
+                    </>
+                  )}
 
-                        {activeTab === 'indoor' && (
-                          <IndoorAirLab
-                            profile={profile}
+                  {/* SECTION 7: Habits & Swaps Catalog with Filters & Bulk Actions */}
+                  {activeTab === 'actions' && (
+                    <ActionCatalogPanel
+                      recommendations={effectiveRecs}
+                      adoptedActionIds={adoptedActionIds}
+                      onToggleAction={handleToggleAction}
+                      onBulkAdd={handleBulkAdd}
+                      onBulkRemove={handleBulkRemove}
+                      onRequestClearAll={() => setConfirmAction('clear_actions')}
+                    />
+                  )}
+
+                  {/* SECTION 8: Household Profile, Community Bulletin & Invite Neighbors */}
+                  {activeTab === 'community' && (
+                    <div className="row g-3 align-items-start">
+                      <div className="col-12 col-xl-4">
+                        <HouseholdProfileForm
+                          profile={profile}
+                          onChange={setProfile}
+                          onRequestReset={() => setConfirmAction('reset_profile')}
+                        />
+                      </div>
+                      <div className="col-12 col-xl-8 d-grid gap-3">
+                        {plan?.synthesis ? (
+                          <CommunityBulletin
+                            snapshot={snapshot}
                             audit={effectiveAudit}
-                            adoptedActionIds={adoptedActionIds}
-                            onToggleAction={handleToggleAction}
-                          />
-                        )}
-
-                        {activeTab === 'actions' && (
-                          <ActionCatalogPanel
-                            recommendations={effectiveRecs}
-                            adoptedActionIds={adoptedActionIds}
-                            onToggleAction={handleToggleAction}
-                            onBulkAdd={handleBulkAdd}
-                            onBulkRemove={handleBulkRemove}
-                            onRequestClearAll={() =>
-                              setConfirmAction('clear_actions')
-                            }
-                          />
-                        )}
-
-                        {activeTab === 'community' &&
-                          (plan?.synthesis ? (
-                            <CommunityBulletin
-                              snapshot={snapshot}
-                              audit={effectiveAudit}
-                              ledger={effectiveLedger}
-                              synthesis={plan.synthesis}
-                            />
-                          ) : (
-                            <SkeletonDashboard cityName={location.name} />
-                          ))}
-
-                        {activeTab === 'invite' && (
-                          <ReferralPartnerPanel
-                            location={snapshot.location}
                             ledger={effectiveLedger}
-                            profile={profile}
+                            synthesis={plan.synthesis}
                           />
+                        ) : (
+                          <SkeletonDashboard cityName={location.name} />
                         )}
+                        <ReferralPartnerPanel
+                          location={snapshot.location}
+                          ledger={effectiveLedger}
+                          profile={profile}
+                        />
                       </div>
                     </div>
-                  </>
-                )}
-              </>
-            )}
-          </main>
+                  )}
+                </div>
+              )}
+            </>
+          )}
         </div>
-      </div>
-      )}
+      </main>
 
-      {/* Mobile-Optimized Fixed Bottom SaaS Navigation Bar (Advisor view only) */}
-      {viewMode === 'advisor' && (
+      {/* Mobile Bottom Quick Nav Bar */}
       <nav
         className="mobile-bottom-nav d-lg-none no-print"
         aria-label="Mobile quick navigation"
       >
-        {navItems.map(({ key, shortLabel, Icon }) => {
+        {navItems.slice(0, 5).map(({ key, shortLabel, Icon }) => {
           const active = !notFoundPath && activeTab === key;
           return (
             <button
@@ -1452,7 +1316,6 @@ export const App: React.FC = () => {
           );
         })}
       </nav>
-      )}
 
       {/* City Management & Settings Overlay Views (Screenshots 1 & 2) */}
       <CityManagementView
@@ -1507,10 +1370,7 @@ export const App: React.FC = () => {
           showToast(`Multi-day view set to ${m}`);
         }}
         onDetectGps={() => throttledGps()}
-        onOpenAdvisorWorkspace={() => {
-          setViewMode('advisor');
-          navigateTab('briefing');
-        }}
+        onOpenAdvisorWorkspace={() => navigateTab('indoor')}
       />
 
       {/* Modals: Command Palette, Keyboard Shortcuts, Onboarding Wizard, Destructive Confirm */}

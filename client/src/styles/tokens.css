@@ -25,6 +25,9 @@
   --accent-teal: #0f766e;
   --accent-teal-soft: #ccfbf1;
 
+  --header-h: 64px;
+  --sidebar-w: 260px;
+
   --sky-page-bg: linear-gradient(165deg, #e0f2fe 0%, #f6f4ef 45%, #ffedd5 100%);
   --sky-masthead-bg: rgba(255, 255, 255, 0.88);
   --sky-nav-active: linear-gradient(135deg, #181a1d 0%, #0f4c5c 100%);
@@ -810,4 +813,76 @@ h3,
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   backdrop-filter: blur(16px);
+}
+
+/* ---------------- Fixed Header & Fixed Left Sidebar Architecture ---------------- */
+
+.wx-fixed-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--header-h);
+  z-index: 1030;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--sky-masthead-bg);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  transition: background 0.4s ease, border-color 0.4s ease;
+}
+
+.wx-fixed-sidebar {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar-w);
+  z-index: 1020;
+  overflow-y: auto;
+  padding: 1rem 0.85rem;
+  border-right: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  transition: transform 0.24s ease, background 0.4s ease;
+}
+
+.wx-main-workspace {
+  padding-top: calc(var(--header-h) + 1rem);
+  padding-bottom: 3rem;
+  padding-left: 1.75rem;
+  padding-right: 1.75rem;
+  margin-left: var(--sidebar-w);
+  min-height: 100vh;
+}
+
+.wx-sidebar-backdrop {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1015;
+  background: rgba(2, 6, 23, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+@media (max-width: 991.98px) {
+  .wx-fixed-sidebar {
+    transform: translateX(-105%);
+    width: 270px;
+    z-index: 1035;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.35);
+  }
+  .wx-fixed-sidebar.open {
+    transform: translateX(0);
+  }
+  .wx-main-workspace {
+    margin-left: 0;
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+    padding-bottom: 78px;
+  }
 }
